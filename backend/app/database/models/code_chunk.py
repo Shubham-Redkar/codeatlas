@@ -2,6 +2,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
+from pgvector.sqlalchemy import Vector
 from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, func
 from sqlalchemy.dialects.postgresql import UUID as PDUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -77,6 +78,11 @@ class CodeChunkRecord(Base):
 
     parent_name: Mapped[str | None] = mapped_column(
         Text,
+        nullable=True,
+    )
+
+    embedding: Mapped[list[float] | None] = mapped_column(
+        Vector(1024),
         nullable=True,
     )
 

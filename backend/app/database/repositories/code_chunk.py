@@ -55,3 +55,21 @@ async def get_file_code_chunks(
     )
 
     return list(result.scalars().all())
+
+
+async def update_code_chunk_embeddings(
+    session: AsyncSession,
+    chunk_records: list[CodeChunkRecord],
+    embeddings: list[list[float]],
+) -> None:
+    """Update embedding vectors for persisted code chunk records."""
+    if len(chunk_records) != len(embeddings):
+        raise ValueError(
+            f"Mismatched count: {len(chunk_records)} chunk records "
+            f"and {len(embeddings)} embeddings."
+        )
+
+    for record, embedding in zip(chunk_records, embeddings, strict=True):
+        record.embedding = embedding
+
+    await session.flush()

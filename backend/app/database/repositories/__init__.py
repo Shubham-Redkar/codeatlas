@@ -1,4 +1,8 @@
-from .code_chunk import get_file_code_chunks, replace_code_chunks
+from .code_chunk import (
+    get_file_code_chunks,
+    replace_code_chunks,
+    update_code_chunk_embeddings,
+)
 from .file_dependency import (
     get_file_dependencies,
     get_file_dependents,
@@ -33,6 +37,7 @@ __all__ = [
     "get_repository_file",
     "get_repository_symbols",
     "get_repository_symbol_relationships",
+    "update_code_chunk_embeddings",
     "update_repository_file",
     "replace_code_chunks",
     "replace_file_dependencies",
