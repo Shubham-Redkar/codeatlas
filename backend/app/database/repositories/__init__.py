@@ -1,5 +1,7 @@
 from .code_chunk import (
     get_file_code_chunks,
+    get_repository_code_chunks,
+    get_repository_code_chunks_by_ids,
     replace_code_chunks,
     search_similar_code_chunks,
     update_code_chunk_embeddings,
@@ -33,6 +35,8 @@ __all__ = [
     "get_file_dependencies",
     "get_file_dependents",
     "get_indexed_files",
+    "get_repository_code_chunks",
+    "get_repository_code_chunks_by_ids",
     "get_repository_dependencies",
     "get_repository_files_by_paths",
     "get_repository_file",

@@ -1,4 +1,5 @@
 import math
+from collections.abc import Iterable
 from uuid import UUID
 
 from sqlalchemy import delete, select
@@ -113,3 +114,41 @@ async def search_similar_code_chunks(
     result = await session.execute(statement)
 
     return [(record, float(distance)) for record, distance in result.all()]
+
+
+async def get_repository_code_chunks(
+    session: AsyncSession,
+    repository_id: UUID,
+) -> list[CodeChunkRecord]:
+    """Return all persisted code chunks for a repository."""
+    result = await session.execute(
+        select(CodeChunkRecord)
+        .join(CodeChunkRecord.repository_file)
+        .where(RepositoryFile.repository_id == repository_id)
+        .order_by(CodeChunkRecord.file_path, CodeChunkRecord.start_byte)
+    )
+
+    return list(result.scalars().all())
+
+
+async def get_repository_code_chunks_by_ids(
+    session: AsyncSession,
+    repository_id: UUID,
+    chunk_ids: Iterable[UUID],
+) -> list[CodeChunkRecord]:
+    """Return code chunks belonging to a repository matching the specified IDs."""
+    ids = list(chunk_ids)
+    if not ids:
+        return []
+
+    result = await session.execute(
+        select(CodeChunkRecord)
+        .join(CodeChunkRecord.repository_file)
+        .where(
+            RepositoryFile.repository_id == repository_id,
+            CodeChunkRecord.id.in_(ids),
+        )
+        .order_by(CodeChunkRecord.file_path, CodeChunkRecord.start_byte)
+    )
+
+    return list(result.scalars().all())

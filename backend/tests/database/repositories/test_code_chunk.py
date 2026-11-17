@@ -889,3 +889,18 @@ async def test_search_similar_code_chunks_returns_empty_when_no_matches(
     )
 
     assert results == []
+
+
+@pytest.mark.asyncio
+async def test_get_repository_code_chunks_by_ids_empty_returns_empty() -> None:
+    from unittest.mock import AsyncMock
+    from uuid import uuid4
+
+    from app.database.repositories import get_repository_code_chunks_by_ids
+
+    session = AsyncMock(spec=AsyncSession)
+    repo_id = uuid4()
+
+    result = await get_repository_code_chunks_by_ids(session, repo_id, [])
+    assert result == []
+    session.execute.assert_not_called()

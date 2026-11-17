@@ -1,7 +1,10 @@
 from uuid import UUID
 
+import pytest
+
 from app.graph.symbol import (
     SymbolEdge,
+    TraversedSymbol,
     build_symbol_graph,
 )
 
@@ -73,3 +76,175 @@ def test_symbol_graph_finds_transitive_callers() -> None:
         changed_id,
         "calls",
     ) == frozenset({caller_id, middle_id})
+
+
+def test_traverse_bounded_direct_outgoing() -> None:
+    seed = UUID("00000000-0000-0000-0000-000000000001")
+    callee1 = UUID("00000000-0000-0000-0000-000000000002")
+    callee2 = UUID("00000000-0000-0000-0000-000000000003")
+
+    graph = build_symbol_graph(
+        [
+            SymbolEdge(seed, callee1, "calls"),
+            SymbolEdge(seed, callee2, "calls"),
+        ]
+    )
+
+    results = graph.traverse_bounded([seed], direction="outgoing", max_depth=1)
+    assert len(results) == 2
+    assert results == [
+        TraversedSymbol(
+            symbol_id=callee1,
+            seed_symbol_id=seed,
+            depth=1,
+            relationship_kind="calls",
+            direction="outgoing",
+        ),
+        TraversedSymbol(
+            symbol_id=callee2,
+            seed_symbol_id=seed,
+            depth=1,
+            relationship_kind="calls",
+            direction="outgoing",
+        ),
+    ]
+
+
+def test_traverse_bounded_direct_incoming() -> None:
+    seed = UUID("00000000-0000-0000-0000-000000000001")
+    caller = UUID("00000000-0000-0000-0000-000000000002")
+
+    graph = build_symbol_graph(
+        [
+            SymbolEdge(caller, seed, "calls"),
+        ]
+    )
+
+    results = graph.traverse_bounded([seed], direction="incoming", max_depth=1)
+    assert results == [
+        TraversedSymbol(
+            symbol_id=caller,
+            seed_symbol_id=seed,
+            depth=1,
+            relationship_kind="calls",
+            direction="incoming",
+        ),
+    ]
+
+
+def test_traverse_bounded_bidirectional() -> None:
+    seed = UUID("00000000-0000-0000-0000-000000000001")
+    caller = UUID("00000000-0000-0000-0000-000000000002")
+    callee = UUID("00000000-0000-0000-0000-000000000003")
+
+    graph = build_symbol_graph(
+        [
+            SymbolEdge(caller, seed, "calls"),
+            SymbolEdge(seed, callee, "calls"),
+        ]
+    )
+
+    results = graph.traverse_bounded([seed], direction="both", max_depth=1)
+    assert len(results) == 2
+    # Outgoing prioritized over incoming in sort order
+    assert results[0].symbol_id == callee
+    assert results[0].direction == "outgoing"
+    assert results[1].symbol_id == caller
+    assert results[1].direction == "incoming"
+
+
+def test_traverse_bounded_two_hop() -> None:
+    seed = UUID("00000000-0000-0000-0000-000000000001")
+    hop1 = UUID("00000000-0000-0000-0000-000000000002")
+    hop2 = UUID("00000000-0000-0000-0000-000000000003")
+    hop3 = UUID("00000000-0000-0000-0000-000000000004")
+
+    graph = build_symbol_graph(
+        [
+            SymbolEdge(seed, hop1, "calls"),
+            SymbolEdge(hop1, hop2, "calls"),
+            SymbolEdge(hop2, hop3, "calls"),
+        ]
+    )
+
+    depth_1_results = graph.traverse_bounded([seed], direction="outgoing", max_depth=1)
+    assert [r.symbol_id for r in depth_1_results] == [hop1]
+
+    depth_2_results = graph.traverse_bounded([seed], direction="outgoing", max_depth=2)
+    assert [r.symbol_id for r in depth_2_results] == [hop1, hop2]
+    assert depth_2_results[0].depth == 1
+    assert depth_2_results[1].depth == 2
+
+    depth_3_results = graph.traverse_bounded([seed], direction="outgoing", max_depth=3)
+    assert [r.symbol_id for r in depth_3_results] == [hop1, hop2, hop3]
+
+
+def test_traverse_bounded_maximum_depth_enforcement() -> None:
+    seed = UUID("00000000-0000-0000-0000-000000000001")
+    graph = build_symbol_graph([])
+
+    with pytest.raises(ValueError, match="max_depth must be an integer between 1 and 3"):
+        graph.traverse_bounded([seed], max_depth=0)
+
+    with pytest.raises(ValueError, match="max_depth must be an integer between 1 and 3"):
+        graph.traverse_bounded([seed], max_depth=4)
+
+    with pytest.raises(ValueError, match="Invalid direction"):
+        graph.traverse_bounded([seed], direction="sideways")  # type: ignore[arg-type]
+
+
+def test_traverse_bounded_cycle_prevention() -> None:
+    first = UUID("00000000-0000-0000-0000-000000000001")
+    second = UUID("00000000-0000-0000-0000-000000000002")
+    third = UUID("00000000-0000-0000-0000-000000000003")
+
+    graph = build_symbol_graph(
+        [
+            SymbolEdge(first, second, "calls"),
+            SymbolEdge(second, third, "calls"),
+            SymbolEdge(third, first, "calls"),
+        ]
+    )
+
+    results = graph.traverse_bounded([first], direction="both", max_depth=3)
+    # Seed itself must never appear in results
+    result_ids = {r.symbol_id for r in results}
+    assert first not in result_ids
+    assert result_ids == {second, third}
+
+
+def test_traverse_bounded_duplicate_prevention_retains_shortest_depth() -> None:
+    seed = UUID("00000000-0000-0000-0000-000000000001")
+    target = UUID("00000000-0000-0000-0000-000000000002")
+    intermediate = UUID("00000000-0000-0000-0000-000000000003")
+
+    # Path 1: seed -> target (depth 1)
+    # Path 2: seed -> intermediate -> target (depth 2)
+    graph = build_symbol_graph(
+        [
+            SymbolEdge(seed, target, "calls"),
+            SymbolEdge(seed, intermediate, "calls"),
+            SymbolEdge(intermediate, target, "calls"),
+        ]
+    )
+
+    results = graph.traverse_bounded([seed], direction="outgoing", max_depth=2)
+    target_results = [r for r in results if r.symbol_id == target]
+    assert len(target_results) == 1
+    assert target_results[0].depth == 1
+
+
+def test_traverse_bounded_filters_by_relationship_kind() -> None:
+    seed = UUID("00000000-0000-0000-0000-000000000001")
+    callee = UUID("00000000-0000-0000-0000-000000000002")
+    child = UUID("00000000-0000-0000-0000-000000000003")
+
+    graph = build_symbol_graph(
+        [
+            SymbolEdge(seed, callee, "calls"),
+            SymbolEdge(seed, child, "contains"),
+        ]
+    )
+
+    results = graph.traverse_bounded([seed], kind="calls", max_depth=1)
+    assert [r.symbol_id for r in results] == [callee]

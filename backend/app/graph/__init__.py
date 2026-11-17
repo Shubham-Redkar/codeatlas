@@ -6,7 +6,7 @@ from .dependency import (
     build_python_dependency_graph,
     resolve_python_import,
 )
-from .symbol import SymbolEdge, SymbolGraph, build_symbol_graph
+from .symbol import SymbolEdge, SymbolGraph, TraversedSymbol, build_symbol_graph
 
 __all__ = [
     "Dependency",
@@ -17,5 +17,6 @@ __all__ = [
     "build_python_dependency_graph",
     "SymbolEdge",
     "SymbolGraph",
+    "TraversedSymbol",
     "build_symbol_graph",
 ]
