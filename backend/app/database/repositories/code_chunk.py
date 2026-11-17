@@ -1,10 +1,13 @@
+import math
 from uuid import UUID
 
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...retrieval import CodeChunk as ParsedCodeChunk
-from ..models import CodeChunkRecord
+from ..models import CodeChunkRecord, RepositoryFile
+
+EMBEDDING_DIMENSIONS = 1024
 
 
 async def replace_code_chunks(
@@ -73,3 +76,40 @@ async def update_code_chunk_embeddings(
         record.embedding = embedding
 
     await session.flush()
+
+
+async def search_similar_code_chunks(
+    session: AsyncSession,
+    repository_id: UUID,
+    query_embedding: list[float],
+    limit: int = 10,
+) -> list[tuple[CodeChunkRecord, float]]:
+    """Search code chunks ordered by cosine similarity distance to the query embedding."""
+    if len(query_embedding) != EMBEDDING_DIMENSIONS:
+        raise ValueError(
+            f"Query embedding must contain exactly {EMBEDDING_DIMENSIONS} dimensions, "
+            f"got {len(query_embedding)}."
+        )
+
+    if not all(isinstance(val, (int, float)) and math.isfinite(val) for val in query_embedding):
+        raise ValueError("Query embedding must contain only finite numeric values.")
+
+    if limit <= 0:
+        raise ValueError(f"Limit must be greater than zero, got {limit}.")
+
+    distance_col = CodeChunkRecord.embedding.cosine_distance(query_embedding).label("distance")
+
+    statement = (
+        select(CodeChunkRecord, distance_col)
+        .join(CodeChunkRecord.repository_file)
+        .where(
+            RepositoryFile.repository_id == repository_id,
+            CodeChunkRecord.embedding.is_not(None),
+        )
+        .order_by(distance_col.asc())
+        .limit(limit)
+    )
+
+    result = await session.execute(statement)
+
+    return [(record, float(distance)) for record, distance in result.all()]

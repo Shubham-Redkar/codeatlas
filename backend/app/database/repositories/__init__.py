@@ -1,6 +1,7 @@
 from .code_chunk import (
     get_file_code_chunks,
     replace_code_chunks,
+    search_similar_code_chunks,
     update_code_chunk_embeddings,
 )
 from .file_dependency import (
@@ -43,4 +44,5 @@ __all__ = [
     "replace_file_dependencies",
     "replace_symbols",
     "replace_symbol_relationships",
+    "search_similar_code_chunks",
 ]

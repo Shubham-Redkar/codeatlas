@@ -6,6 +6,7 @@ from app.database.models import CodeChunkRecord, Repository, RepositoryFile
 from app.database.repositories import (
     get_file_code_chunks,
     replace_code_chunks,
+    search_similar_code_chunks,
     update_code_chunk_embeddings,
 )
 from app.retrieval import CodeChunk
@@ -411,3 +412,480 @@ async def test_update_code_chunk_embeddings_mismatched_count_raises_without_db()
         )
 
     session.flush.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_search_similar_code_chunks_invalid_dimensions_raises() -> None:
+    from unittest.mock import AsyncMock
+    from uuid import uuid4
+
+    session = AsyncMock(spec=AsyncSession)
+    repo_id = uuid4()
+
+    with pytest.raises(ValueError, match="1024 dimensions"):
+        await search_similar_code_chunks(
+            session=session,
+            repository_id=repo_id,
+            query_embedding=[0.1] * 512,
+        )
+
+    session.execute.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_search_similar_code_chunks_empty_embedding_raises() -> None:
+    from unittest.mock import AsyncMock
+    from uuid import uuid4
+
+    session = AsyncMock(spec=AsyncSession)
+    repo_id = uuid4()
+
+    with pytest.raises(ValueError, match="1024 dimensions"):
+        await search_similar_code_chunks(
+            session=session,
+            repository_id=repo_id,
+            query_embedding=[],
+        )
+
+    session.execute.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_search_similar_code_chunks_nan_or_inf_raises() -> None:
+    from unittest.mock import AsyncMock
+    from uuid import uuid4
+
+    session = AsyncMock(spec=AsyncSession)
+    repo_id = uuid4()
+
+    nan_vector = [0.1] * 1024
+    nan_vector[10] = float("nan")
+
+    with pytest.raises(ValueError, match="finite numeric values"):
+        await search_similar_code_chunks(
+            session=session,
+            repository_id=repo_id,
+            query_embedding=nan_vector,
+        )
+
+    inf_vector = [0.1] * 1024
+    inf_vector[10] = float("inf")
+
+    with pytest.raises(ValueError, match="finite numeric values"):
+        await search_similar_code_chunks(
+            session=session,
+            repository_id=repo_id,
+            query_embedding=inf_vector,
+        )
+
+    neg_inf_vector = [0.1] * 1024
+    neg_inf_vector[10] = float("-inf")
+
+    with pytest.raises(ValueError, match="finite numeric values"):
+        await search_similar_code_chunks(
+            session=session,
+            repository_id=repo_id,
+            query_embedding=neg_inf_vector,
+        )
+
+    session.execute.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_search_similar_code_chunks_invalid_limit_raises() -> None:
+    from unittest.mock import AsyncMock
+    from uuid import uuid4
+
+    session = AsyncMock(spec=AsyncSession)
+    repo_id = uuid4()
+    valid_vector = [0.1] * 1024
+
+    with pytest.raises(ValueError, match="greater than zero"):
+        await search_similar_code_chunks(
+            session=session,
+            repository_id=repo_id,
+            query_embedding=valid_vector,
+            limit=0,
+        )
+
+    with pytest.raises(ValueError, match="greater than zero"):
+        await search_similar_code_chunks(
+            session=session,
+            repository_id=repo_id,
+            query_embedding=valid_vector,
+            limit=-5,
+        )
+
+    session.execute.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_search_similar_code_chunks_returns_nearest_in_order(
+    db_session: AsyncSession,
+) -> None:
+    repository = Repository(
+        name="Vector Repo",
+        url="https://github.com/example/vector-repo.git",
+        branch="main",
+    )
+    db_session.add(repository)
+    await db_session.flush()
+
+    repository_file = RepositoryFile(
+        repository_id=repository.id,
+        path="src/math.py",
+        content_hash="hash-1",
+        size_bytes=100,
+        language="python",
+    )
+    db_session.add(repository_file)
+    await db_session.flush()
+
+    query_vector = [1.0] + [0.0] * 1023
+    vec_closest = [0.9] + [0.1] * 1023
+    vec_middle = [0.5] + [0.5] * 1023
+    vec_furthest = [0.0] + [1.0] * 1023
+
+    chunks = [
+        CodeChunkRecord(
+            repository_file_id=repository_file.id,
+            file_path="src/math.py",
+            language="python",
+            content="def middle(): pass",
+            start_byte=0,
+            end_byte=18,
+            start_line=1,
+            end_line=1,
+            symbol_name="middle",
+            symbol_kind="function",
+            embedding=vec_middle,
+        ),
+        CodeChunkRecord(
+            repository_file_id=repository_file.id,
+            file_path="src/math.py",
+            language="python",
+            content="def closest(): pass",
+            start_byte=19,
+            end_byte=38,
+            start_line=2,
+            end_line=2,
+            symbol_name="closest",
+            symbol_kind="function",
+            embedding=vec_closest,
+        ),
+        CodeChunkRecord(
+            repository_file_id=repository_file.id,
+            file_path="src/math.py",
+            language="python",
+            content="def furthest(): pass",
+            start_byte=39,
+            end_byte=59,
+            start_line=3,
+            end_line=3,
+            symbol_name="furthest",
+            symbol_kind="function",
+            embedding=vec_furthest,
+        ),
+    ]
+    db_session.add_all(chunks)
+    await db_session.flush()
+
+    results = await search_similar_code_chunks(
+        session=db_session,
+        repository_id=repository.id,
+        query_embedding=query_vector,
+        limit=10,
+    )
+
+    assert len(results) == 3
+    assert [record.symbol_name for record, _ in results] == [
+        "closest",
+        "middle",
+        "furthest",
+    ]
+    distances = [dist for _, dist in results]
+    assert distances[0] < distances[1] < distances[2]
+    assert all(isinstance(dist, float) for dist in distances)
+
+
+@pytest.mark.asyncio
+async def test_search_similar_code_chunks_filters_by_repository(
+    db_session: AsyncSession,
+) -> None:
+    repo_target = Repository(
+        name="Target Repo",
+        url="https://github.com/example/target.git",
+        branch="main",
+    )
+    repo_other = Repository(
+        name="Other Repo",
+        url="https://github.com/example/other.git",
+        branch="main",
+    )
+    db_session.add_all([repo_target, repo_other])
+    await db_session.flush()
+
+    file_target = RepositoryFile(
+        repository_id=repo_target.id,
+        path="src/target.py",
+        content_hash="h1",
+        size_bytes=100,
+        language="python",
+    )
+    file_other = RepositoryFile(
+        repository_id=repo_other.id,
+        path="src/other.py",
+        content_hash="h2",
+        size_bytes=100,
+        language="python",
+    )
+    db_session.add_all([file_target, file_other])
+    await db_session.flush()
+
+    shared_vec = [0.1] * 1024
+    chunk_target = CodeChunkRecord(
+        repository_file_id=file_target.id,
+        file_path="src/target.py",
+        language="python",
+        content="def target(): pass",
+        start_byte=0,
+        end_byte=18,
+        start_line=1,
+        end_line=1,
+        symbol_name="target",
+        symbol_kind="function",
+        embedding=shared_vec,
+    )
+    chunk_other = CodeChunkRecord(
+        repository_file_id=file_other.id,
+        file_path="src/other.py",
+        language="python",
+        content="def other(): pass",
+        start_byte=0,
+        end_byte=17,
+        start_line=1,
+        end_line=1,
+        symbol_name="other",
+        symbol_kind="function",
+        embedding=shared_vec,
+    )
+    db_session.add_all([chunk_target, chunk_other])
+    await db_session.flush()
+
+    results = await search_similar_code_chunks(
+        session=db_session,
+        repository_id=repo_target.id,
+        query_embedding=shared_vec,
+        limit=10,
+    )
+
+    assert len(results) == 1
+    assert results[0][0].symbol_name == "target"
+    assert results[0][0].repository_file_id == file_target.id
+
+
+@pytest.mark.asyncio
+async def test_search_similar_code_chunks_excludes_null_embeddings(
+    db_session: AsyncSession,
+) -> None:
+    repository = Repository(
+        name="Null Test Repo",
+        url="https://github.com/example/null-repo.git",
+        branch="main",
+    )
+    db_session.add(repository)
+    await db_session.flush()
+
+    repository_file = RepositoryFile(
+        repository_id=repository.id,
+        path="src/service.py",
+        content_hash="h3",
+        size_bytes=100,
+        language="python",
+    )
+    db_session.add(repository_file)
+    await db_session.flush()
+
+    vec = [0.2] * 1024
+    chunk_with_emb = CodeChunkRecord(
+        repository_file_id=repository_file.id,
+        file_path="src/service.py",
+        language="python",
+        content="def embedded(): pass",
+        start_byte=0,
+        end_byte=20,
+        start_line=1,
+        end_line=1,
+        symbol_name="embedded",
+        symbol_kind="function",
+        embedding=vec,
+    )
+    chunk_without_emb = CodeChunkRecord(
+        repository_file_id=repository_file.id,
+        file_path="src/service.py",
+        language="python",
+        content="def unembedded(): pass",
+        start_byte=21,
+        end_byte=43,
+        start_line=2,
+        end_line=2,
+        symbol_name="unembedded",
+        symbol_kind="function",
+        embedding=None,
+    )
+    db_session.add_all([chunk_with_emb, chunk_without_emb])
+    await db_session.flush()
+
+    results = await search_similar_code_chunks(
+        session=db_session,
+        repository_id=repository.id,
+        query_embedding=vec,
+        limit=10,
+    )
+
+    assert len(results) == 1
+    assert results[0][0].symbol_name == "embedded"
+
+
+@pytest.mark.asyncio
+async def test_search_similar_code_chunks_respects_limit(
+    db_session: AsyncSession,
+) -> None:
+    repository = Repository(
+        name="Limit Repo",
+        url="https://github.com/example/limit-repo.git",
+        branch="main",
+    )
+    db_session.add(repository)
+    await db_session.flush()
+
+    repository_file = RepositoryFile(
+        repository_id=repository.id,
+        path="src/items.py",
+        content_hash="h4",
+        size_bytes=100,
+        language="python",
+    )
+    db_session.add(repository_file)
+    await db_session.flush()
+
+    chunks = [
+        CodeChunkRecord(
+            repository_file_id=repository_file.id,
+            file_path="src/items.py",
+            language="python",
+            content=f"def item_{i}(): pass",
+            start_byte=i * 20,
+            end_byte=(i + 1) * 20,
+            start_line=i + 1,
+            end_line=i + 1,
+            symbol_name=f"item_{i}",
+            symbol_kind="function",
+            embedding=[float(i) / 10.0] * 1024,
+        )
+        for i in range(5)
+    ]
+    db_session.add_all(chunks)
+    await db_session.flush()
+
+    results = await search_similar_code_chunks(
+        session=db_session,
+        repository_id=repository.id,
+        query_embedding=[0.0] * 1024,
+        limit=2,
+    )
+
+    assert len(results) == 2
+
+
+@pytest.mark.asyncio
+async def test_search_similar_code_chunks_searches_across_multiple_files(
+    db_session: AsyncSession,
+) -> None:
+    repository = Repository(
+        name="Multi File Repo",
+        url="https://github.com/example/multifile.git",
+        branch="main",
+    )
+    db_session.add(repository)
+    await db_session.flush()
+
+    file_a = RepositoryFile(
+        repository_id=repository.id,
+        path="src/file_a.py",
+        content_hash="ha",
+        size_bytes=100,
+        language="python",
+    )
+    file_b = RepositoryFile(
+        repository_id=repository.id,
+        path="src/file_b.py",
+        content_hash="hb",
+        size_bytes=100,
+        language="python",
+    )
+    db_session.add_all([file_a, file_b])
+    await db_session.flush()
+
+    vec = [0.3] * 1024
+    chunk_a = CodeChunkRecord(
+        repository_file_id=file_a.id,
+        file_path="src/file_a.py",
+        language="python",
+        content="def fn_a(): pass",
+        start_byte=0,
+        end_byte=16,
+        start_line=1,
+        end_line=1,
+        symbol_name="fn_a",
+        symbol_kind="function",
+        embedding=vec,
+    )
+    chunk_b = CodeChunkRecord(
+        repository_file_id=file_b.id,
+        file_path="src/file_b.py",
+        language="python",
+        content="def fn_b(): pass",
+        start_byte=0,
+        end_byte=16,
+        start_line=1,
+        end_line=1,
+        symbol_name="fn_b",
+        symbol_kind="function",
+        embedding=vec,
+    )
+    db_session.add_all([chunk_a, chunk_b])
+    await db_session.flush()
+
+    results = await search_similar_code_chunks(
+        session=db_session,
+        repository_id=repository.id,
+        query_embedding=vec,
+        limit=10,
+    )
+
+    assert len(results) == 2
+    paths = {record.file_path for record, _ in results}
+    assert paths == {"src/file_a.py", "src/file_b.py"}
+
+
+@pytest.mark.asyncio
+async def test_search_similar_code_chunks_returns_empty_when_no_matches(
+    db_session: AsyncSession,
+) -> None:
+    repository = Repository(
+        name="Empty Repo",
+        url="https://github.com/example/empty-repo.git",
+        branch="main",
+    )
+    db_session.add(repository)
+    await db_session.flush()
+
+    results = await search_similar_code_chunks(
+        session=db_session,
+        repository_id=repository.id,
+        query_embedding=[0.5] * 1024,
+        limit=10,
+    )
+
+    assert results == []
