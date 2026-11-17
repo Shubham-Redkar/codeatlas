@@ -1,0 +1,170 @@
+from dataclasses import dataclass
+from uuid import UUID
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..core.config import Settings, get_settings
+from ..database.models import CodeChunkRecord
+from ..database.repositories import search_similar_code_chunks
+from ..retrieval import embed_chunks
+from .graph_search import GraphSearchResult, search_related_code_chunks
+
+
+@dataclass(frozen=True, slots=True)
+class HybridSearchResult:
+    """A hybrid code retrieval result combining vector similarity and graph relationships."""
+
+    chunk: CodeChunkRecord
+    score: float
+    vector_rank: int | None
+    graph_rank: int | None
+    vector_distance: float | None
+    graph_depth: int | None
+    graph_direction: str | None
+
+
+def compute_rrf_scores(
+    vector_results: list[tuple[CodeChunkRecord, float]],
+    graph_results: list[GraphSearchResult],
+    rrf_k: int = 60,
+) -> list[HybridSearchResult]:
+    """Fuse vector and graph retrieval rankings using Reciprocal Rank Fusion."""
+    vector_map: dict[UUID, tuple[CodeChunkRecord, int, float]] = {}
+    for idx, (chunk, distance) in enumerate(vector_results):
+        vector_map[chunk.id] = (chunk, idx + 1, distance)
+
+    graph_map: dict[UUID, tuple[CodeChunkRecord, int, int, str]] = {}
+    for idx, item in enumerate(graph_results):
+        graph_map[item.chunk.id] = (item.chunk, idx + 1, item.depth, item.direction)
+
+    all_chunk_ids = list(dict.fromkeys(list(vector_map.keys()) + list(graph_map.keys())))
+
+    fused: list[HybridSearchResult] = []
+    for chunk_id in all_chunk_ids:
+        score = 0.0
+        v_entry = vector_map.get(chunk_id)
+        g_entry = graph_map.get(chunk_id)
+
+        if v_entry is None and g_entry is None:
+            continue
+
+        chunk = v_entry[0] if v_entry is not None else g_entry[0]  # type: ignore[index]
+
+        if v_entry is not None:
+            _, v_rank, v_dist = v_entry
+            score += 1.0 / (rrf_k + v_rank)
+            vector_rank: int | None = v_rank
+            vector_dist: float | None = v_dist
+        else:
+            vector_rank = None
+            vector_dist = None
+
+        if g_entry is not None:
+            _, g_rank, g_depth, g_dir = g_entry
+            score += 1.0 / (rrf_k + g_rank)
+            graph_rank: int | None = g_rank
+            graph_depth: int | None = g_depth
+            graph_dir: str | None = g_dir
+        else:
+            graph_rank = None
+            graph_depth = None
+            graph_dir = None
+
+        fused.append(
+            HybridSearchResult(
+                chunk=chunk,
+                score=score,
+                vector_rank=vector_rank,
+                graph_rank=graph_rank,
+                vector_distance=vector_dist,
+                graph_depth=graph_depth,
+                graph_direction=graph_dir,
+            )
+        )
+
+    # Sort deterministically:
+    # 1. Higher score
+    # 2. Both modalities before single modality
+    # 3. Lower vector distance
+    # 4. Lower graph depth
+    # 5. File path
+    # 6. Start line
+    # 7. Chunk ID
+    fused.sort(
+        key=lambda item: (
+            -item.score,
+            0 if (item.vector_rank is not None and item.graph_rank is not None) else 1,
+            item.vector_distance if item.vector_distance is not None else float("inf"),
+            item.graph_depth if item.graph_depth is not None else float("inf"),
+            item.chunk.file_path,
+            item.chunk.start_line,
+            str(item.chunk.id),
+        )
+    )
+
+    return fused
+
+
+async def hybrid_search(
+    session: AsyncSession,
+    repository_id: UUID,
+    query: str,
+    limit: int = 10,
+    vector_limit: int = 20,
+    graph_limit: int = 20,
+    graph_depth: int = 1,
+    rrf_k: int = 60,
+    settings: Settings | None = None,
+) -> list[HybridSearchResult]:
+    """Execute hybrid code retrieval combining vector similarity and graph relationships."""
+    if not query or not query.strip():
+        raise ValueError("query cannot be empty or whitespace-only.")
+
+    if not isinstance(limit, int) or not (1 <= limit <= 100):
+        raise ValueError(f"limit must be an integer between 1 and 100, got {limit}.")
+
+    if not isinstance(vector_limit, int) or not (1 <= vector_limit <= 100):
+        raise ValueError(f"vector_limit must be an integer between 1 and 100, got {vector_limit}.")
+
+    if not isinstance(graph_limit, int) or not (1 <= graph_limit <= 100):
+        raise ValueError(f"graph_limit must be an integer between 1 and 100, got {graph_limit}.")
+
+    if not isinstance(graph_depth, int) or not (1 <= graph_depth <= 3):
+        raise ValueError(f"graph_depth must be an integer between 1 and 3, got {graph_depth}.")
+
+    if not isinstance(rrf_k, int) or not (1 <= rrf_k <= 1000):
+        raise ValueError(f"rrf_k must be an integer between 1 and 1000, got {rrf_k}.")
+
+    clean_query = query.strip()
+    app_settings = settings or get_settings()
+
+    # 1. Generate query embedding
+    embeddings = await embed_chunks([clean_query], app_settings)
+    query_embedding = embeddings[0]
+
+    # 2. Vector similarity search
+    vector_results = await search_similar_code_chunks(
+        session=session,
+        repository_id=repository_id,
+        query_embedding=query_embedding,
+        limit=vector_limit,
+    )
+
+    if not vector_results:
+        return []
+
+    # 3. Graph search using vector results as seeds
+    seed_chunk_ids = [chunk.id for chunk, _ in vector_results]
+    graph_results = await search_related_code_chunks(
+        session=session,
+        repository_id=repository_id,
+        seed_chunk_ids=seed_chunk_ids,
+        max_depth=graph_depth,
+        direction="both",
+        limit=graph_limit,
+    )
+
+    # 4. Fuse rankings with Reciprocal Rank Fusion
+    fused_results = compute_rrf_scores(vector_results, graph_results, rrf_k=rrf_k)
+
+    return fused_results[:limit]
