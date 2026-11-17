@@ -4,6 +4,7 @@ from .graph_search import GraphSearchResult, search_related_code_chunks
 from .hybrid_search import HybridSearchResult, hybrid_search
 from .indexing import index_repository
 from .repositories import ingest_repository, repository_name_from_url
+from .reranking import rerank_hybrid_results
 from .symbol_graph import get_repository_symbol_graph, get_symbol_impact
 
 __all__ = [
@@ -18,5 +19,6 @@ __all__ = [
     "index_repository",
     "ingest_repository",
     "repository_name_from_url",
+    "rerank_hybrid_results",
     "search_related_code_chunks",
 ]

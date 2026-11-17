@@ -499,3 +499,44 @@ async def test_hybrid_search_postgres_integration(
         assert results[0].vector_rank == 1
         assert results[0].vector_distance is not None
         assert pytest.approx(results[0].vector_distance, abs=1e-5) == 0.0
+
+
+@pytest.mark.asyncio
+async def test_hybrid_search_rerank_toggle() -> None:
+    session = AsyncMock(spec=AsyncSession)
+    repo_id = uuid4()
+    file_id = uuid4()
+
+    # chunk_a has higher vector similarity (rank 1 in RRF) but generic name
+    # chunk_b has lower vector similarity (rank 2 in RRF) but exact symbol name match "find_user"
+    chunk_a = make_chunk_record(uuid4(), file_id, file_path="src/a.py", symbol_name="generic_fn")
+    chunk_b = make_chunk_record(uuid4(), file_id, file_path="src/b.py", symbol_name="find_user")
+
+    mock_embed = AsyncMock(return_value=[[0.1] * 1024])
+    mock_vector_search = AsyncMock(return_value=[(chunk_a, 0.1), (chunk_b, 0.2)])
+    mock_graph_search = AsyncMock(return_value=[])
+
+    with (
+        patch("app.services.hybrid_search.embed_chunks", mock_embed),
+        patch("app.services.hybrid_search.search_similar_code_chunks", mock_vector_search),
+        patch("app.services.hybrid_search.search_related_code_chunks", mock_graph_search),
+    ):
+        # 1. With rerank=False: chunk_a is first because RRF score is higher (rank 1 vs rank 2)
+        results_no_rerank = await hybrid_search(
+            session=session,
+            repository_id=repo_id,
+            query="find_user",
+            rerank=False,
+        )
+        assert results_no_rerank[0].chunk.id == chunk_a.id
+        assert results_no_rerank[1].chunk.id == chunk_b.id
+
+        # 2. With rerank=True: chunk_b gets boosted above chunk_a because of exact symbol match
+        results_reranked = await hybrid_search(
+            session=session,
+            repository_id=repo_id,
+            query="find_user",
+            rerank=True,
+        )
+        assert results_reranked[0].chunk.id == chunk_b.id
+        assert results_reranked[1].chunk.id == chunk_a.id

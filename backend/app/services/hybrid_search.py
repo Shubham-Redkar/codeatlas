@@ -16,6 +16,8 @@ class HybridSearchResult:
 
     chunk: CodeChunkRecord
     score: float
+    rrf_score: float
+    rerank_score: float | None
     vector_rank: int | None
     graph_rank: int | None
     vector_distance: float | None
@@ -74,6 +76,8 @@ def compute_rrf_scores(
             HybridSearchResult(
                 chunk=chunk,
                 score=score,
+                rrf_score=score,
+                rerank_score=None,
                 vector_rank=vector_rank,
                 graph_rank=graph_rank,
                 vector_distance=vector_dist,
@@ -114,6 +118,7 @@ async def hybrid_search(
     graph_limit: int = 20,
     graph_depth: int = 1,
     rrf_k: int = 60,
+    rerank: bool = True,
     settings: Settings | None = None,
 ) -> list[HybridSearchResult]:
     """Execute hybrid code retrieval combining vector similarity and graph relationships."""
@@ -166,5 +171,11 @@ async def hybrid_search(
 
     # 4. Fuse rankings with Reciprocal Rank Fusion
     fused_results = compute_rrf_scores(vector_results, graph_results, rrf_k=rrf_k)
+
+    # 5. Optional reranking stage
+    if rerank and fused_results:
+        from .reranking import rerank_hybrid_results
+
+        return rerank_hybrid_results(query=clean_query, candidates=fused_results, limit=limit)
 
     return fused_results[:limit]
