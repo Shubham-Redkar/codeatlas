@@ -1,4 +1,5 @@
 from .base import Base
+from .code_chunk import CodeChunkRecord
 from .file_dependency import FileDependency
 from .repository import Repository
 from .repository_file import RepositoryFile
@@ -7,6 +8,7 @@ from .symbol_relationship import SymbolRelationship
 
 __all__ = [
     "Base",
+    "CodeChunkRecord",
     "FileDependency",
     "Repository",
     "RepositoryFile",

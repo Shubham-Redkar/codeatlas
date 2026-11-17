@@ -5,7 +5,12 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.database.models import FileDependency, Repository, RepositoryFile
+from app.database.models import (
+    CodeChunkRecord,
+    FileDependency,
+    Repository,
+    RepositoryFile,
+)
 from app.database.models import Symbol as SymbolRecord
 from app.graph import DependencyGraph
 from app.ingestion.indexing import FileChangeType, calculate_file_hash
@@ -854,3 +859,199 @@ async def test_index_repository_rebuilds_cross_file_relationships_after_target_c
     relationships = list(result.scalars().all())
 
     assert len(relationships) == 1
+
+
+@pytest.mark.asyncio
+async def test_index_repository_persists_chunks(
+    db_session: AsyncSession,
+    tmp_path: Path,
+) -> None:
+    repository = Repository(
+        name="CodeAtlas",
+        url="https://github.com/example/codeatlas.git",
+        branch="main",
+    )
+    db_session.add(repository)
+    await db_session.flush()
+    await db_session.commit()
+
+    source_directory = tmp_path / "src"
+    source_directory.mkdir()
+
+    source_file = source_directory / "main.py"
+    source_file.write_text(
+        "def greet(name):\n    return f'Hello {name}'\n",
+        encoding="utf-8",
+    )
+
+    await index_repository(
+        session=db_session,
+        repository=repository,
+        repository_path=tmp_path,
+    )
+
+    result = await db_session.execute(
+        select(CodeChunkRecord)
+        .join(RepositoryFile)
+        .where(RepositoryFile.repository_id == repository.id)
+    )
+    chunks = list(result.scalars())
+
+    assert len(chunks) == 1
+    assert chunks[0].file_path == "src/main.py"
+    assert chunks[0].language == "python"
+    assert chunks[0].symbol_name == "greet"
+    assert chunks[0].content == ("def greet(name):\n    return f'Hello {name}'")
+
+
+@pytest.mark.asyncio
+async def test_index_repository_persists_code_chunks(
+    db_session: AsyncSession,
+    tmp_path: Path,
+) -> None:
+    repository = Repository(
+        name="CodeAtlas",
+        url="https://github.com/example/codeatlas.git",
+        branch="main",
+    )
+    db_session.add(repository)
+    await db_session.flush()
+    await db_session.commit()
+
+    source_directory = tmp_path / "src"
+    source_directory.mkdir()
+
+    source = "def create_user(user_id: int) -> str:\n    return str(user_id)\n"
+    source_file = source_directory / "main.py"
+    source_file.write_text(source, encoding="utf-8")
+
+    await index_repository(
+        session=db_session,
+        repository=repository,
+        repository_path=tmp_path,
+    )
+
+    result = await db_session.execute(
+        select(CodeChunkRecord)
+        .join(RepositoryFile)
+        .where(RepositoryFile.repository_id == repository.id)
+    )
+    chunks = list(result.scalars())
+
+    assert len(chunks) == 1
+
+    chunk = chunks[0]
+    assert chunk.file_path == "src/main.py"
+    assert chunk.language == "python"
+    assert chunk.content == source.rstrip("\n")
+    assert chunk.symbol_name == "create_user"
+    assert chunk.symbol_kind == "function"
+    assert chunk.start_byte == 0
+    assert chunk.end_byte == len(source.rstrip("\n").encode("utf-8"))
+    assert chunk.start_line == 1
+    assert chunk.end_line == 2
+
+
+@pytest.mark.asyncio
+async def test_index_repository_replaces_code_chunks_for_changed_file(
+    db_session: AsyncSession,
+    tmp_path: Path,
+) -> None:
+    repository = Repository(
+        name="CodeAtlas",
+        url="https://github.com/example/codeatlas.git",
+        branch="main",
+    )
+    db_session.add(repository)
+    await db_session.flush()
+    await db_session.commit()
+
+    source_directory = tmp_path / "src"
+    source_directory.mkdir()
+    source_file = source_directory / "main.py"
+
+    source_file.write_text(
+        "def old_function():\n    pass\n",
+        encoding="utf-8",
+    )
+
+    await index_repository(
+        session=db_session,
+        repository=repository,
+        repository_path=tmp_path,
+    )
+
+    source_file.write_text(
+        "def new_function():\n    return 1\n",
+        encoding="utf-8",
+    )
+
+    changes = await index_repository(
+        session=db_session,
+        repository=repository,
+        repository_path=tmp_path,
+    )
+
+    result = await db_session.execute(
+        select(CodeChunkRecord)
+        .join(RepositoryFile)
+        .where(RepositoryFile.repository_id == repository.id)
+    )
+    chunks = list(result.scalars())
+
+    assert any(
+        change.path == "src/main.py" and change.change_type is FileChangeType.CHANGED
+        for change in changes
+    )
+    assert len(chunks) == 1
+    assert chunks[0].symbol_name == "new_function"
+    assert "old_function" not in chunks[0].content
+
+
+@pytest.mark.asyncio
+async def test_index_repository_removes_code_chunks_for_deleted_file(
+    db_session: AsyncSession,
+    tmp_path: Path,
+) -> None:
+    repository = Repository(
+        name="CodeAtlas",
+        url="https://github.com/example/codeatlas.git",
+        branch="main",
+    )
+    db_session.add(repository)
+    await db_session.flush()
+    await db_session.commit()
+
+    source_directory = tmp_path / "src"
+    source_directory.mkdir()
+    source_file = source_directory / "main.py"
+    source_file.write_text(
+        "def existing_function():\n    pass\n",
+        encoding="utf-8",
+    )
+
+    await index_repository(
+        session=db_session,
+        repository=repository,
+        repository_path=tmp_path,
+    )
+
+    source_file.unlink()
+
+    changes = await index_repository(
+        session=db_session,
+        repository=repository,
+        repository_path=tmp_path,
+    )
+
+    result = await db_session.execute(
+        select(CodeChunkRecord)
+        .join(RepositoryFile)
+        .where(RepositoryFile.repository_id == repository.id)
+    )
+
+    assert any(
+        change.path == "src/main.py" and change.change_type is FileChangeType.DELETED
+        for change in changes
+    )
+    assert list(result.scalars()) == []

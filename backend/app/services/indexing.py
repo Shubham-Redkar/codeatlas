@@ -10,6 +10,7 @@ from ..database.repositories import (
     get_indexed_files,
     get_repository_files_by_paths,
     get_repository_symbols,
+    replace_code_chunks,
     replace_file_dependencies,
     replace_symbol_relationships,
     replace_symbols,
@@ -32,6 +33,7 @@ from ..parser import (
     extract_symbols,
     parse_source,
 )
+from ..retrieval import chunk_source
 
 
 async def index_repository(
@@ -93,6 +95,19 @@ async def index_repository(
                     tree = parse_source(source, language)
                     symbols = extract_symbols(tree.root_node, language.value)
                     relationships = extract_relationships(tree.root_node, language.value)
+
+                    chunks = chunk_source(
+                        source=source,
+                        file_path=change.path,
+                        language=language.value,
+                        symbols=symbols,
+                    )
+
+                    await replace_code_chunks(
+                        session=session,
+                        repository_file_id=repository_file.id,
+                        chunks=chunks,
+                    )
 
                     persisted_symbols = await replace_symbols(
                         session=session,
