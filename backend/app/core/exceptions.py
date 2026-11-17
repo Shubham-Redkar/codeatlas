@@ -16,3 +16,7 @@ class RepositoryPathError(CodeAtlasError):
 
 class UnsupportedLanguageError(CodeAtlasError, ValueError):
     """Raised when a language is not supported by the parser."""
+
+
+class EmbeddingError(CodeAtlasError):
+    """Raised when embedding generation fails."""

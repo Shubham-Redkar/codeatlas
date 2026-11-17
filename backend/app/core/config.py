@@ -27,6 +27,10 @@ class Settings(BaseSettings):
 
     database_url: str
 
+    ollama_base_url: str = "http://localhost:11434"
+
+    ollama_embedding_model: str = "qwen3-embedding:0.6b"
+
     # llm_api_key: str
 
     # embedding_api_key: str
