@@ -183,11 +183,12 @@ flowchart TD
 
 ### AI / Retrieval
 
-- LLM API
-- Embeddings
-- pgvector
-- Hybrid retrieval
-- Custom reranking
+- Ollama (`qwen3-embedding:0.6b`, 1024-d embeddings)
+- pgvector (cosine distance vector similarity search)
+- Graph-based code retrieval
+- Hybrid retrieval (Reciprocal Rank Fusion - RRF)
+- Code-aware structural and lexical reranking
+- LLM API (planned)
 
 ### Database
 
@@ -263,10 +264,10 @@ flowchart LR
     P4 --> P5[5. Semantic Retrieval] --> P6[6. LLM Reasoning] --> P7[7. Frontend] --> P8[8. Evaluation]
 
     style P1 fill:#064e3b,stroke:#10b981,color:#fff
-    style P2 fill:#1e1b4b,stroke:#4f46e5,color:#fff
-    style P3 fill:#1e1b4b,stroke:#4f46e5,color:#fff
-    style P4 fill:#1e1b4b,stroke:#4f46e5,color:#fff
-    style P5 fill:#1e1b4b,stroke:#4f46e5,color:#fff
+    style P2 fill:#064e3b,stroke:#10b981,color:#fff
+    style P3 fill:#064e3b,stroke:#10b981,color:#fff
+    style P4 fill:#064e3b,stroke:#10b981,color:#fff
+    style P5 fill:#064e3b,stroke:#10b981,color:#fff
     style P6 fill:#1e1b4b,stroke:#4f46e5,color:#fff
     style P7 fill:#1e1b4b,stroke:#4f46e5,color:#fff
     style P8 fill:#1e1b4b,stroke:#4f46e5,color:#fff
@@ -324,13 +325,13 @@ flowchart LR
 
 ### Phase 5 — Semantic Retrieval
 
-- [ ] Code-aware chunking
-- [ ] Embedding generation
-- [ ] pgvector storage
-- [ ] Vector search
-- [ ] Graph search
-- [ ] Hybrid retrieval
-- [ ] Reranking
+- [x] Code-aware chunking and persistence
+- [x] Local embedding generation (Ollama `qwen3-embedding:0.6b`, 1024 dimensions)
+- [x] PostgreSQL pgvector storage
+- [x] Vector similarity search (cosine distance)
+- [x] Graph-based code retrieval
+- [x] Hybrid retrieval (Reciprocal Rank Fusion)
+- [x] Code-aware structural and lexical reranking
 
 ### Phase 6 — LLM Reasoning
 
@@ -368,7 +369,8 @@ flowchart LR
 
 - Python 3.13
 - uv
-- Docker
+- PostgreSQL with pgvector (or Docker)
+- Ollama (running `qwen3-embedding:0.6b`)
 - Node.js
 
 ### Backend
@@ -484,33 +486,39 @@ flowchart TD
 
 ## Current Status
 
-> 🚧 **Early development — Phase 4 implemented**
+> 🚧 **Development — Phase 5 completed**
 
-CodeAtlas currently supports repository ingestion, incremental indexing, and AST-based code analysis for Python, JavaScript, and TypeScript.
+CodeAtlas currently supports repository ingestion, incremental indexing, AST-based code analysis, code graph traversal, and hybrid semantic retrieval.
 
-The indexing pipeline extracts and persists symbols, imports, and supported code relationships. It also constructs file dependency graphs and symbol relationship graphs.
+The indexing and retrieval pipeline extracts and persists symbols and dependencies, generates code-aware chunks and vector embeddings using local Ollama (`qwen3-embedding:0.6b`), stores them in PostgreSQL with pgvector, and performs hybrid search combining vector similarity and code graph traversal via Reciprocal Rank Fusion (RRF) with code-aware structural reranking.
 
 ### Implemented Capabilities
 
 - Repository ingestion and incremental indexing.
-- AST-based symbol and import extraction.
+- AST-based symbol and import extraction for Python, JavaScript, and TypeScript.
 - File dependency graph construction and persistence.
 - Symbol relationship extraction and persistence.
 - Cross-file Python function-call resolution.
-- Direct and transitive graph traversal.
+- Direct and transitive graph traversal with cycle safety.
 - Symbol impact analysis to identify potentially affected callers.
 - Repository-scoped graph queries and dependency graph APIs.
+- Code-aware chunking and persistence with symbol boundary awareness.
+- Local embedding generation using Ollama (`qwen3-embedding:0.6b`, 1024 dimensions).
+- PostgreSQL pgvector storage with cosine distance vector similarity search.
+- Graph-based code retrieval with bounded BFS traversal.
+- Hybrid retrieval combining vector and graph search via Reciprocal Rank Fusion (RRF).
+- Pure-Python, deterministic code-aware structural and lexical reranking.
 
-The Code Graph implementation is covered by automated tests, including cross-file relationship resolution, incremental consistency, and end-to-end impact analysis.
+The implementation is covered by automated unit and integration tests.
 
 **Latest verification:**
-- 172 automated tests passing.
+- 275 automated tests passing.
 - Ruff: All checks passed.
 - Pyright: 0 errors, 0 warnings, 0 informations.
 
-**Next milestone:** Phase 5 — Semantic Retrieval, including code-aware chunking, embedding generation, vector search, and hybrid retrieval.
+**Next milestone:** Phase 6 — LLM Reasoning, including structured outputs, evidence-backed answers, code citations, and architecture explanations.
 
-LLM reasoning, frontend development, and evaluation remain future milestones.
+Frontend development and evaluation remain future milestones.
 
 ---
 
