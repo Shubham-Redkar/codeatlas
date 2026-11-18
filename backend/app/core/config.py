@@ -31,9 +31,7 @@ class Settings(BaseSettings):
 
     ollama_embedding_model: str = "qwen3-embedding:0.6b"
 
-    # llm_api_key: str
-
-    # embedding_api_key: str
+    ollama_llm_model: str = "qwen2.5-coder:7b"
 
     model_config = SettingsConfigDict(
         env_file=BASE_DIR / ".env",

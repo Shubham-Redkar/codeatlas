@@ -20,3 +20,7 @@ class UnsupportedLanguageError(CodeAtlasError, ValueError):
 
 class EmbeddingError(CodeAtlasError):
     """Raised when embedding generation fails."""
+
+
+class LLMError(CodeAtlasError):
+    """Raised when LLM text generation fails."""
