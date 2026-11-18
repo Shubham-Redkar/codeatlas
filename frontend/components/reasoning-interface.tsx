@@ -183,7 +183,7 @@ export function ReasoningInterface({
   // Render empty state if no active repository
   if (!activeRepository) {
     return (
-      <div className="w-full max-w-3xl mx-auto my-8 md:my-14 p-8 md:p-12 text-center rounded-2xl border border-border bg-card/60 shadow-sm space-y-6">
+      <div className="w-full max-w-3xl mx-auto my-8 md:my-14 p-8 md:p-12 text-center rounded-2xl border border-border bg-card/60 shadow-card hover:shadow-hover hover:border-border/80 transition-all duration-200 space-y-6">
         <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-primary/10 text-primary mx-auto ring-1 ring-primary/20">
           <Search className="h-8 w-8" />
         </div>
@@ -210,7 +210,7 @@ export function ReasoningInterface({
 
         {/* Feature Context Highlights */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-6 border-t border-border/60 text-left">
-          <div className="rounded-xl border border-border/80 bg-muted/20 p-3.5 space-y-1">
+          <div className="rounded-xl border border-border/80 bg-muted/20 p-3.5 space-y-1 shadow-2xs hover:shadow-subtle hover:border-border transition-all duration-150">
             <span className="text-xs font-semibold text-foreground block">
               Vector &amp; Graph Grounding
             </span>
@@ -218,7 +218,7 @@ export function ReasoningInterface({
               Retrieves code using pgvector embeddings and symbol relationships.
             </p>
           </div>
-          <div className="rounded-xl border border-border/80 bg-muted/20 p-3.5 space-y-1">
+          <div className="rounded-xl border border-border/80 bg-muted/20 p-3.5 space-y-1 shadow-2xs hover:shadow-subtle hover:border-border transition-all duration-150">
             <span className="text-xs font-semibold text-foreground block">
               Reciprocal Rank Fusion
             </span>
@@ -226,7 +226,7 @@ export function ReasoningInterface({
               Fuses vector similarity and graph topology rankings seamlessly.
             </p>
           </div>
-          <div className="rounded-xl border border-border/80 bg-muted/20 p-3.5 space-y-1">
+          <div className="rounded-xl border border-border/80 bg-muted/20 p-3.5 space-y-1 shadow-2xs hover:shadow-subtle hover:border-border transition-all duration-150">
             <span className="text-xs font-semibold text-foreground block">
               Validated Citations
             </span>
@@ -280,7 +280,7 @@ export function ReasoningInterface({
       </div>
 
       {/* Query Input Card */}
-      <Card className="shadow-xs">
+      <Card className="shadow-card hover:shadow-hover hover:border-border/80 transition-all duration-200">
         <form onSubmit={handleSubmit} noValidate>
           <CardHeader className="pb-3 border-b border-border/60">
             <CardTitle className="text-base font-semibold">Question</CardTitle>
@@ -433,7 +433,7 @@ export function ReasoningInterface({
       {queryResponse && (
         <div className="space-y-8 animate-in fade-in duration-300">
           {/* Answer Panel */}
-          <Card className="border-primary/20 bg-card">
+          <Card className="border-primary/20 bg-card shadow-card hover:shadow-hover transition-all duration-200">
             <CardHeader className="pb-3 border-b border-border/60">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -489,10 +489,10 @@ export function ReasoningInterface({
                       <div
                         key={idx}
                         onClick={() => handleCitationClick(idx)}
-                        className={`rounded-xl border p-3.5 text-sm transition-all cursor-pointer ${
+                        className={`rounded-xl border p-3.5 text-sm transition-all duration-150 cursor-pointer ${
                           isSelected
-                            ? "border-primary bg-primary/5 shadow-sm"
-                            : "border-border bg-card hover:border-border/80 hover:bg-muted/30"
+                            ? "border-primary bg-primary/5 shadow-subtle -translate-y-0.5"
+                            : "border-border bg-card shadow-2xs hover:border-foreground/20 hover:bg-muted/40 hover:shadow-subtle hover:-translate-y-0.5"
                         }`}
                       >
                         <div className="flex items-start justify-between gap-2">
@@ -584,10 +584,10 @@ export function ReasoningInterface({
                         ref={(el) => {
                           sourceRefs.current[idx] = el;
                         }}
-                        className={`rounded-xl border p-4 text-sm space-y-3 transition-all ${
+                        className={`rounded-xl border p-4 text-sm space-y-3 transition-all duration-200 ${
                           isMatchedBySelectedCitation
-                            ? "border-primary ring-2 ring-primary/30 bg-primary/5 shadow-md"
-                            : "border-border bg-card"
+                            ? "border-primary ring-2 ring-primary/30 bg-primary/5 shadow-card -translate-y-0.5"
+                            : "border-border bg-card shadow-subtle hover:border-border/80 hover:shadow-card"
                         }`}
                       >
                         {/* Source Header */}

@@ -152,7 +152,7 @@ export function RepositoryIngestionForm({
       <div className="lg:col-span-7 space-y-6">
         {displayedRepo ? (
           /* Active Repository Details Card */
-          <Card className="border-emerald-500/30 bg-card shadow-sm">
+          <Card className="border-emerald-500/30 bg-card shadow-card hover:shadow-hover transition-all duration-200">
             <CardHeader className="pb-4 border-b border-border/60">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
@@ -305,7 +305,7 @@ export function RepositoryIngestionForm({
           </Card>
         ) : (
           /* Ingestion Input Form Card */
-          <Card className="shadow-sm">
+          <Card className="shadow-card hover:shadow-hover hover:border-border/80 transition-all duration-200">
             <CardHeader className="pb-4 border-b border-border/60">
               <div className="flex items-center gap-3">
                 <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary/10 text-primary">
@@ -476,7 +476,7 @@ export function RepositoryIngestionForm({
 
         <div className="grid grid-cols-1 gap-4">
           {/* Capability 1: AST Symbols */}
-          <div className="rounded-xl border border-border bg-card/60 p-4 shadow-2xs">
+          <div className="rounded-xl border border-border bg-card/60 p-4 shadow-subtle hover:border-border/90 hover:shadow-card transition-all duration-200">
             <div className="flex items-start gap-3">
               <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-500/10 text-primary shrink-0 mt-0.5">
                 <Code2 className="h-4 w-4" />
@@ -493,7 +493,7 @@ export function RepositoryIngestionForm({
           </div>
 
           {/* Capability 2: Dependency Topologies */}
-          <div className="rounded-xl border border-border bg-card/60 p-4 shadow-2xs">
+          <div className="rounded-xl border border-border bg-card/60 p-4 shadow-subtle hover:border-border/90 hover:shadow-card transition-all duration-200">
             <div className="flex items-start gap-3">
               <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-sky-500/10 text-sky-500 shrink-0 mt-0.5">
                 <Network className="h-4 w-4" />
@@ -510,7 +510,7 @@ export function RepositoryIngestionForm({
           </div>
 
           {/* Capability 3: Vector & Graph Retrieval */}
-          <div className="rounded-xl border border-border bg-card/60 p-4 shadow-2xs">
+          <div className="rounded-xl border border-border bg-card/60 p-4 shadow-subtle hover:border-border/90 hover:shadow-card transition-all duration-200">
             <div className="flex items-start gap-3">
               <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-purple-500/10 text-purple-500 shrink-0 mt-0.5">
                 <Search className="h-4 w-4" />
@@ -527,7 +527,7 @@ export function RepositoryIngestionForm({
           </div>
 
           {/* Capability 4: Verified Citations */}
-          <div className="rounded-xl border border-border bg-card/60 p-4 shadow-2xs">
+          <div className="rounded-xl border border-border bg-card/60 p-4 shadow-subtle hover:border-border/90 hover:shadow-card transition-all duration-200">
             <div className="flex items-start gap-3">
               <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-500 shrink-0 mt-0.5">
                 <ShieldCheck className="h-4 w-4" />

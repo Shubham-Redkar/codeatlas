@@ -37,7 +37,7 @@ export function CodeExplorer({
   // Generous, prominent empty state when no repository is selected
   if (!activeRepository) {
     return (
-      <div className="w-full max-w-3xl mx-auto my-8 md:my-14 p-8 md:p-12 text-center rounded-2xl border border-border bg-card/60 shadow-sm space-y-6">
+      <div className="w-full max-w-3xl mx-auto my-8 md:my-14 p-8 md:p-12 text-center rounded-2xl border border-border bg-card/60 shadow-card hover:shadow-hover hover:border-border/80 transition-all duration-200 space-y-6">
         <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-primary/10 text-primary mx-auto ring-1 ring-primary/20">
           <Code2 className="h-8 w-8" />
         </div>
@@ -64,7 +64,7 @@ export function CodeExplorer({
 
         {/* Feature Context Highlights */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-6 border-t border-border/60 text-left">
-          <div className="rounded-xl border border-border/80 bg-muted/20 p-3.5 space-y-1">
+          <div className="rounded-xl border border-border/80 bg-muted/20 p-3.5 space-y-1 shadow-2xs hover:shadow-subtle hover:border-border transition-all duration-150">
             <span className="text-xs font-semibold text-foreground block">
               Monaco Code Viewer
             </span>
@@ -72,7 +72,7 @@ export function CodeExplorer({
               Read-only high fidelity editor supporting multi-language syntax.
             </p>
           </div>
-          <div className="rounded-xl border border-border/80 bg-muted/20 p-3.5 space-y-1">
+          <div className="rounded-xl border border-border/80 bg-muted/20 p-3.5 space-y-1 shadow-2xs hover:shadow-subtle hover:border-border transition-all duration-150">
             <span className="text-xs font-semibold text-foreground block">
               AST Symbol Records
             </span>
@@ -80,7 +80,7 @@ export function CodeExplorer({
               Functions, classes, and definitions indexed during ingestion.
             </p>
           </div>
-          <div className="rounded-xl border border-border/80 bg-muted/20 p-3.5 space-y-1">
+          <div className="rounded-xl border border-border/80 bg-muted/20 p-3.5 space-y-1 shadow-2xs hover:shadow-subtle hover:border-border transition-all duration-150">
             <span className="text-xs font-semibold text-foreground block">
               Hybrid Reasoning Ready
             </span>
@@ -191,7 +191,7 @@ export function CodeExplorer({
       </div>
 
       {/* Repository Context Summary Card Grid */}
-      <Card className="shadow-xs">
+      <Card className="shadow-card hover:shadow-hover transition-all duration-200">
         <CardHeader className="pb-3 border-b border-border/60">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -206,7 +206,7 @@ export function CodeExplorer({
           </div>
         </CardHeader>
         <CardContent className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 text-xs font-mono pt-4">
-          <div className="space-y-1 rounded-xl border border-border bg-muted/20 p-3.5">
+          <div className="space-y-1 rounded-xl border border-border bg-muted/20 p-3.5 shadow-2xs hover:shadow-subtle hover:border-border/80 transition-all duration-150">
             <span className="text-xs text-muted-foreground block font-sans">
               Repository Name
             </span>
@@ -215,7 +215,7 @@ export function CodeExplorer({
             </span>
           </div>
 
-          <div className="space-y-1 rounded-xl border border-border bg-muted/20 p-3.5">
+          <div className="space-y-1 rounded-xl border border-border bg-muted/20 p-3.5 shadow-2xs hover:shadow-subtle hover:border-border/80 transition-all duration-150">
             <span className="text-xs text-muted-foreground block font-sans">
               Active Branch
             </span>
@@ -224,7 +224,7 @@ export function CodeExplorer({
             </span>
           </div>
 
-          <div className="space-y-1 rounded-xl border border-border bg-muted/20 p-3.5">
+          <div className="space-y-1 rounded-xl border border-border bg-muted/20 p-3.5 shadow-2xs hover:shadow-subtle hover:border-border/80 transition-all duration-150">
             <span className="text-xs text-muted-foreground block font-sans">
               Indexed Files
             </span>
@@ -233,7 +233,7 @@ export function CodeExplorer({
             </span>
           </div>
 
-          <div className="space-y-1 rounded-xl border border-border bg-muted/20 p-3.5">
+          <div className="space-y-1 rounded-xl border border-border bg-muted/20 p-3.5 shadow-2xs hover:shadow-subtle hover:border-border/80 transition-all duration-150">
             <span className="text-xs text-muted-foreground block font-sans">
               Git Origin URL
             </span>

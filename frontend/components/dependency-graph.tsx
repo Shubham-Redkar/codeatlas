@@ -192,7 +192,7 @@ export function DependencyGraph({
   // If no repository is active, show generous, prominent empty state
   if (!activeRepository) {
     return (
-      <div className="w-full max-w-3xl mx-auto my-8 md:my-14 p-8 md:p-12 text-center rounded-2xl border border-border bg-card/60 shadow-sm space-y-6">
+      <div className="w-full max-w-3xl mx-auto my-8 md:my-14 p-8 md:p-12 text-center rounded-2xl border border-border bg-card/60 shadow-card hover:shadow-hover hover:border-border/80 transition-all duration-200 space-y-6">
         <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-primary/10 text-primary mx-auto ring-1 ring-primary/20">
           <GitFork className="h-8 w-8" />
         </div>
@@ -219,7 +219,7 @@ export function DependencyGraph({
 
         {/* Feature Context Highlights */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-6 border-t border-border/60 text-left">
-          <div className="rounded-xl border border-border/80 bg-muted/20 p-3.5 space-y-1">
+          <div className="rounded-xl border border-border/80 bg-muted/20 p-3.5 space-y-1 shadow-2xs hover:shadow-subtle hover:border-border transition-all duration-150">
             <span className="text-xs font-semibold text-foreground block">
               Direct Import Graphs
             </span>
@@ -227,7 +227,7 @@ export function DependencyGraph({
               Visualize immediate module dependencies and incoming dependents.
             </p>
           </div>
-          <div className="rounded-xl border border-border/80 bg-muted/20 p-3.5 space-y-1">
+          <div className="rounded-xl border border-border/80 bg-muted/20 p-3.5 space-y-1 shadow-2xs hover:shadow-subtle hover:border-border transition-all duration-150">
             <span className="text-xs font-semibold text-foreground block">
               Transitive Resolution
             </span>
@@ -235,7 +235,7 @@ export function DependencyGraph({
               Toggle deep multi-hop dependency chains across codebase boundaries.
             </p>
           </div>
-          <div className="rounded-xl border border-border/80 bg-muted/20 p-3.5 space-y-1">
+          <div className="rounded-xl border border-border/80 bg-muted/20 p-3.5 space-y-1 shadow-2xs hover:shadow-subtle hover:border-border transition-all duration-150">
             <span className="text-xs font-semibold text-foreground block">
               Interactive Inspector
             </span>
@@ -280,7 +280,7 @@ export function DependencyGraph({
 
       {/* Architectural Boundary Notice */}
       <div
-        className="rounded-xl border border-border bg-muted/40 p-5 space-y-2.5 shadow-xs"
+        className="rounded-xl border border-border bg-muted/40 p-5 space-y-2.5 shadow-subtle hover:border-border/80 transition-all duration-200"
         role="region"
         aria-label="Repository-wide dependency graph boundary notice"
       >
@@ -314,7 +314,7 @@ export function DependencyGraph({
       </div>
 
       {/* File Dependency Inspection Bar */}
-      <Card className="shadow-xs">
+      <Card className="shadow-card hover:shadow-hover hover:border-border/80 transition-all duration-200">
         <CardContent className="pt-4 pb-4">
           <form
             onSubmit={handleFetchFileDependencies}
@@ -435,7 +435,7 @@ export function DependencyGraph({
 
         {/* Node Metadata Inspector Sidebar */}
         <div className="lg:col-span-3 space-y-4">
-          <Card className="h-[600px] flex flex-col shadow-xs">
+          <Card className="h-[600px] flex flex-col shadow-card hover:border-border/80 transition-all duration-200">
             <CardHeader className="pb-3 border-b border-border/60">
               <CardTitle className="text-xs font-semibold uppercase tracking-wider flex items-center gap-1.5">
                 <FileCode2 className="h-4 w-4 text-primary" />

@@ -84,7 +84,7 @@ export function SidebarNav({
         </div>
 
         {/* Active Repository Widget in Sidebar */}
-        <div className="rounded-xl border border-border bg-card/60 p-3.5 shadow-xs">
+        <div className="rounded-xl border border-border bg-card/60 p-3.5 shadow-subtle hover:border-border/80 hover:shadow-card transition-all duration-200">
           <div className="flex items-center justify-between mb-2">
             <span className="text-xs font-mono uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
               <Layers className="h-3.5 w-3.5 text-primary" />
@@ -149,10 +149,10 @@ export function SidebarNav({
                     onSelectSection(item.id);
                     onCloseMobile();
                   }}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-all text-left group ${
+                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-all duration-150 text-left group cursor-pointer ${
                     isActive
-                      ? "bg-primary text-primary-foreground shadow-sm shadow-primary/20 font-semibold"
-                      : "text-muted-foreground hover:text-foreground hover:bg-muted/70 font-medium"
+                      ? "bg-primary text-primary-foreground shadow-subtle font-semibold"
+                      : "text-muted-foreground hover:text-foreground hover:bg-muted/70 hover:shadow-2xs active:translate-y-px font-medium"
                   }`}
                   aria-current={isActive ? "page" : undefined}
                 >
