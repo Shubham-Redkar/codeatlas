@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/card";
 import { RepositoryIngestionForm } from "./repository-ingestion-form";
 import { ReasoningInterface } from "./reasoning-interface";
+import { CodeExplorer } from "./code-explorer";
 
 export type WorkspaceSection =
   | "repositories"
@@ -48,8 +49,8 @@ const SECTIONS: SectionMeta[] = [
     id: "explorer",
     title: "Code Explorer",
     icon: FileCode2,
-    isImplemented: false,
-    plannedPhase: "Phase 7 Task 5",
+    isImplemented: true,
+    plannedPhase: "Phase 7 Task 5 (Active)",
   },
   {
     id: "graph",
@@ -190,51 +191,14 @@ export function WorkspaceShell() {
           </div>
         )}
 
-        {/* Planned Section: Code Explorer (Phase 7 Task 4) */}
+        {/* Active Section: Code Explorer (Phase 7 Task 5) */}
         {activeSection === "explorer" && (
-          <div className="space-y-6">
-            <div className="space-y-1">
-              <h2 className="text-xl font-semibold tracking-tight">Code Explorer</h2>
-              <p className="text-xs text-muted-foreground">
-                Browse file hierarchies and inspect syntax-highlighted source code.
-              </p>
-            </div>
-
-            <Card className="border-dashed">
-              <CardHeader className="text-center items-center pb-2">
-                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-muted text-muted-foreground mb-2">
-                  <FileCode2 className="h-6 w-6" />
-                </div>
-                <CardTitle className="text-base">Code Explorer Forthcoming</CardTitle>
-                <CardDescription className="max-w-md text-xs">
-                  This section will feature Monaco Editor integration for syntax-highlighted
-                  browsing, line-accurate citation jump points, and symbol definition inspection.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="flex flex-col items-center gap-3 text-center pb-6">
-                <Badge variant="outline" className="text-xs font-mono">
-                  Scheduled for Phase 7 Task 4
-                </Badge>
-                {activeRepository ? (
-                  <p className="text-xs text-muted-foreground">
-                    Active repository: <span className="font-semibold text-foreground">{activeRepository.name}</span> ({activeRepository.id})
-                  </p>
-                ) : (
-                  <div className="pt-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setActiveSection("repositories")}
-                      className="gap-1.5"
-                    >
-                      <FolderGit2 className="h-3.5 w-3.5" />
-                      Ingest a repository first
-                    </Button>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          </div>
+          <CodeExplorer
+            key={activeRepository?.id || "none"}
+            activeRepository={activeRepository}
+            onNavigateToRepositories={() => setActiveSection("repositories")}
+            onNavigateToReasoning={() => setActiveSection("reasoning")}
+          />
         )}
 
         {/* Planned Section: Dependency Graph (Phase 7 Task 5) */}
