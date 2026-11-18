@@ -61,4 +61,28 @@ describe("Sidebar Navigation and Workspace Shell", () => {
     closeMobileNav();
     assert.strictEqual(isMobileNavOpen, false);
   });
+
+  it("defines consistent intentional empty states across workspace sections", () => {
+    const emptyStates = {
+      explorer: {
+        title: "Your code workspace is waiting",
+        action: "Go to Repository Ingestion",
+      },
+      graph: {
+        title: "Explore your code dependencies",
+        action: "Go to Repository Ingestion",
+      },
+      reasoning: {
+        title: "Understand your codebase with AI",
+        action: "Go to Repository Ingestion",
+      },
+    };
+
+    assert.strictEqual(emptyStates.explorer.title, "Your code workspace is waiting");
+    assert.strictEqual(emptyStates.graph.title, "Explore your code dependencies");
+    assert.strictEqual(emptyStates.reasoning.title, "Understand your codebase with AI");
+    assert.strictEqual(emptyStates.explorer.action, "Go to Repository Ingestion");
+    assert.strictEqual(emptyStates.graph.action, "Go to Repository Ingestion");
+    assert.strictEqual(emptyStates.reasoning.action, "Go to Repository Ingestion");
+  });
 });

@@ -189,57 +189,89 @@ export function DependencyGraph({
     }
   };
 
-  // If no repository is active, show missing repository empty state
+  // If no repository is active, show generous, prominent empty state
   if (!activeRepository) {
     return (
-      <Card className="border-dashed max-w-2xl mx-auto">
-        <CardHeader className="text-center items-center pb-2">
-          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-muted text-muted-foreground mb-2">
-            <FolderGit2 className="h-6 w-6" />
-          </div>
-          <CardTitle className="text-base">No Repository Selected</CardTitle>
-          <CardDescription className="max-w-md text-xs">
-            Dependency Graph requires an active repository context.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="flex justify-center pb-6 pt-2">
+      <div className="w-full max-w-3xl mx-auto my-8 md:my-14 p-8 md:p-12 text-center rounded-2xl border border-border bg-card/60 shadow-sm space-y-6">
+        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-primary/10 text-primary mx-auto ring-1 ring-primary/20">
+          <GitFork className="h-8 w-8" />
+        </div>
+
+        <div className="space-y-2 max-w-lg mx-auto">
+          <h2 className="text-2xl md:text-3xl font-bold tracking-tight text-foreground">
+            Explore your code dependencies
+          </h2>
+          <p className="text-sm md:text-base text-muted-foreground leading-relaxed">
+            Import a repository to start investigating available file-level dependency relationships.
+          </p>
+        </div>
+
+        <div className="pt-2">
           <Button
             onClick={onNavigateToRepositories}
-            size="sm"
-            className="gap-2"
+            size="lg"
+            className="h-11 px-6 text-sm md:text-base font-medium gap-2 shadow-sm"
           >
-            <FolderGit2 className="h-4 w-4" />
-            Go to Repository Ingestion
+            <FolderGit2 className="h-4.5 w-4.5" />
+            <span>Go to Repository Ingestion</span>
           </Button>
-        </CardContent>
-      </Card>
+        </div>
+
+        {/* Feature Context Highlights */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-6 border-t border-border/60 text-left">
+          <div className="rounded-xl border border-border/80 bg-muted/20 p-3.5 space-y-1">
+            <span className="text-xs font-semibold text-foreground block">
+              Direct Import Graphs
+            </span>
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              Visualize immediate module dependencies and incoming dependents.
+            </p>
+          </div>
+          <div className="rounded-xl border border-border/80 bg-muted/20 p-3.5 space-y-1">
+            <span className="text-xs font-semibold text-foreground block">
+              Transitive Resolution
+            </span>
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              Toggle deep multi-hop dependency chains across codebase boundaries.
+            </p>
+          </div>
+          <div className="rounded-xl border border-border/80 bg-muted/20 p-3.5 space-y-1">
+            <span className="text-xs font-semibold text-foreground block">
+              Interactive Inspector
+            </span>
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              Click any node in React Flow to examine its relationship metadata.
+            </p>
+          </div>
+        </div>
+      </div>
     );
   }
 
   return (
-    <div className="flex flex-col gap-6 w-full max-w-6xl mx-auto">
+    <div className="flex flex-col gap-6 w-full">
       {/* Header & Repository Context */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-4">
-        <div>
-          <h2 className="text-xl font-semibold tracking-tight flex items-center gap-2">
-            <GitFork className="h-5 w-5 text-primary" />
-            Dependency Graph Visualization
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-4">
+        <div className="space-y-1">
+          <h2 className="text-2xl md:text-3xl font-bold tracking-tight text-foreground flex items-center gap-2.5">
+            <GitFork className="h-6 w-6 text-primary" />
+            Dependency Graph Studio
           </h2>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-sm md:text-base text-muted-foreground leading-relaxed">
             Interactive React Flow topology of repository import relationships.
           </p>
         </div>
 
         {/* Real repository context */}
         <div className="flex items-center gap-2">
-          <div className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 text-xs">
-            <FolderGit2 className="h-3.5 w-3.5 text-primary" />
+          <div className="flex items-center gap-2 rounded-lg border border-border bg-card px-3.5 py-1.5 text-sm shadow-xs">
+            <FolderGit2 className="h-4 w-4 text-primary" />
             <span className="font-semibold text-foreground">{activeRepository.name}</span>
             <span className="text-muted-foreground flex items-center gap-1">
-              <GitBranch className="h-3 w-3" />
+              <GitBranch className="h-3.5 w-3.5" />
               {activeRepository.branch}
             </span>
-            <Badge variant="secondary" className="font-mono text-[10px] h-4 px-1.5 ml-1">
+            <Badge variant="secondary" className="font-mono text-xs h-4.5 px-2 ml-1">
               {activeRepository.file_count} indexed files
             </Badge>
           </div>
@@ -248,48 +280,50 @@ export function DependencyGraph({
 
       {/* Architectural Boundary Notice */}
       <div
-        className="rounded-lg border border-border bg-muted/40 p-4 text-xs space-y-2"
+        className="rounded-xl border border-border bg-muted/40 p-5 space-y-2.5 shadow-xs"
         role="region"
         aria-label="Repository-wide dependency graph boundary notice"
       >
         <div className="flex items-center gap-2 font-medium text-foreground">
-          <Info className="h-4 w-4 text-primary shrink-0" />
-          <span className="text-sm">Architecture Notice: Dependency Graph Scope</span>
+          <Info className="h-4.5 w-4.5 text-primary shrink-0" />
+          <span className="text-sm md:text-base font-semibold">
+            Architecture Notice: Dependency Graph Scope
+          </span>
         </div>
-        <p className="text-muted-foreground leading-relaxed pl-6">
+        <p className="text-muted-foreground leading-relaxed pl-6 text-xs md:text-sm">
           The current CodeAtlas backend provides verified file-level dependency analysis through{" "}
           <code className="text-xs font-mono bg-background px-1.5 py-0.5 rounded border border-border">
             GET /api/v1/repositories/files/{`{file_id}`}/dependencies
           </code>
           , but does not expose a repository-wide graph aggregation endpoint. You can inspect any indexed file UUID below to visualize its direct and transitive import relationships.
         </p>
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pl-6 pt-1">
-          <span className="text-[11px] text-muted-foreground">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pl-6 pt-1">
+          <span className="text-xs md:text-sm text-muted-foreground">
             Cross-file symbol impact and citation metadata are also available in Hybrid Reasoning.
           </span>
           <Button
             variant="outline"
             size="sm"
             onClick={onNavigateToReasoning}
-            className="h-7 text-xs gap-1.5 w-fit"
+            className="h-8 text-xs font-medium gap-1.5 w-fit"
           >
-            <Search className="h-3 w-3" />
+            <Search className="h-3.5 w-3.5" />
             Query in Hybrid Reasoning
           </Button>
         </div>
       </div>
 
       {/* File Dependency Inspection Bar */}
-      <Card>
+      <Card className="shadow-xs">
         <CardContent className="pt-4 pb-4">
           <form
             onSubmit={handleFetchFileDependencies}
-            className="flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+            className="flex flex-col sm:flex-row sm:items-center justify-between gap-4"
           >
-            <div className="flex-1 flex flex-col sm:flex-row sm:items-center gap-2">
+            <div className="flex-1 flex flex-col sm:flex-row sm:items-center gap-2.5">
               <label
                 htmlFor="file-uuid-input"
-                className="text-xs font-medium text-foreground whitespace-nowrap"
+                className="text-sm font-medium text-foreground whitespace-nowrap"
               >
                 Inspect File UUID:
               </label>
@@ -303,26 +337,26 @@ export function DependencyGraph({
                   if (apiError) setApiError(null);
                 }}
                 disabled={isLoading}
-                className="h-8 text-xs font-mono max-w-md"
+                className="h-10 text-sm font-mono max-w-md"
               />
             </div>
 
-            <div className="flex items-center gap-2">
-              <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer select-none">
+            <div className="flex items-center gap-3">
+              <label className="flex items-center gap-2 text-sm text-muted-foreground cursor-pointer select-none">
                 <input
                   type="checkbox"
                   checked={includeTransitive}
                   onChange={(e) => setIncludeTransitive(e.target.checked)}
-                  className="rounded border-border text-primary focus:ring-primary/40 h-3.5 w-3.5"
+                  className="rounded border-border text-primary focus:ring-primary/40 h-4 w-4"
                 />
                 <span>Include Transitive</span>
               </label>
 
               <Button
                 type="submit"
-                size="sm"
+                size="default"
                 disabled={isLoading}
-                className="h-8 gap-1.5"
+                className="h-10 px-5 text-sm font-medium gap-2"
               >
                 {isLoading ? (
                   <>

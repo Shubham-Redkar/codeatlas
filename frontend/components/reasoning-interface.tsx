@@ -9,6 +9,7 @@ import {
   FileCode2,
   FileX,
   FolderGit2,
+  GitBranch,
   Loader2,
   RefreshCw,
   Search,
@@ -182,28 +183,59 @@ export function ReasoningInterface({
   // Render empty state if no active repository
   if (!activeRepository) {
     return (
-      <Card className="border-dashed max-w-2xl mx-auto">
-        <CardHeader className="text-center items-center pb-2">
-          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-muted text-muted-foreground mb-2">
-            <FolderGit2 className="h-6 w-6" />
-          </div>
-          <CardTitle className="text-base">No Repository Selected</CardTitle>
-          <CardDescription className="max-w-md text-xs">
-            Hybrid Reasoning requires an indexed repository to perform semantic retrieval
-            and citation-verified reasoning.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="flex justify-center pb-6 pt-2">
+      <div className="w-full max-w-3xl mx-auto my-8 md:my-14 p-8 md:p-12 text-center rounded-2xl border border-border bg-card/60 shadow-sm space-y-6">
+        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-primary/10 text-primary mx-auto ring-1 ring-primary/20">
+          <Search className="h-8 w-8" />
+        </div>
+
+        <div className="space-y-2 max-w-lg mx-auto">
+          <h2 className="text-2xl md:text-3xl font-bold tracking-tight text-foreground">
+            Understand your codebase with AI
+          </h2>
+          <p className="text-sm md:text-base text-muted-foreground leading-relaxed">
+            Import and index a repository to ask questions using retrieved code evidence and verified citations.
+          </p>
+        </div>
+
+        <div className="pt-2">
           <Button
             onClick={onNavigateToRepositories}
-            size="sm"
-            className="gap-2"
+            size="lg"
+            className="h-11 px-6 text-sm md:text-base font-medium gap-2 shadow-sm"
           >
-            <FolderGit2 className="h-4 w-4" />
-            Go to Repository Ingestion
+            <FolderGit2 className="h-4.5 w-4.5" />
+            <span>Go to Repository Ingestion</span>
           </Button>
-        </CardContent>
-      </Card>
+        </div>
+
+        {/* Feature Context Highlights */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-6 border-t border-border/60 text-left">
+          <div className="rounded-xl border border-border/80 bg-muted/20 p-3.5 space-y-1">
+            <span className="text-xs font-semibold text-foreground block">
+              Vector &amp; Graph Grounding
+            </span>
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              Retrieves code using pgvector embeddings and symbol relationships.
+            </p>
+          </div>
+          <div className="rounded-xl border border-border/80 bg-muted/20 p-3.5 space-y-1">
+            <span className="text-xs font-semibold text-foreground block">
+              Reciprocal Rank Fusion
+            </span>
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              Fuses vector similarity and graph topology rankings seamlessly.
+            </p>
+          </div>
+          <div className="rounded-xl border border-border/80 bg-muted/20 p-3.5 space-y-1">
+            <span className="text-xs font-semibold text-foreground block">
+              Validated Citations
+            </span>
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              Verifies citations against actual retrieved source chunk line boundaries.
+            </p>
+          </div>
+        </div>
+      </div>
     );
   }
 
@@ -221,23 +253,26 @@ export function ReasoningInterface({
   return (
     <div className="flex flex-col gap-6 w-full">
       {/* Active Repository Context Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-border pb-4">
-        <div>
-          <h2 className="text-xl font-semibold tracking-tight flex items-center gap-2">
-            <Search className="h-5 w-5 text-primary" />
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-4">
+        <div className="space-y-1">
+          <h2 className="text-2xl md:text-3xl font-bold tracking-tight text-foreground flex items-center gap-2.5">
+            <Search className="h-6 w-6 text-primary" />
             Hybrid Code Reasoning
           </h2>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-sm md:text-base text-muted-foreground leading-relaxed">
             Ask natural language questions grounded in dense vector search, graph expansion, and verified citations.
           </p>
         </div>
 
         <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-1.5 text-xs">
-            <FolderGit2 className="h-3.5 w-3.5 text-primary" />
+          <div className="flex items-center gap-2 rounded-lg border border-border bg-card px-3.5 py-1.5 text-sm shadow-xs">
+            <FolderGit2 className="h-4 w-4 text-primary" />
             <span className="font-semibold text-foreground">{activeRepository.name}</span>
-            <span className="text-muted-foreground">({activeRepository.branch})</span>
-            <Badge variant="outline" className="text-[10px] h-4 font-mono ml-1">
+            <span className="text-muted-foreground flex items-center gap-1">
+              <GitBranch className="h-3.5 w-3.5" />
+              {activeRepository.branch}
+            </span>
+            <Badge variant="secondary" className="font-mono text-xs h-4.5 px-2 ml-1">
               {activeRepository.file_count} files
             </Badge>
           </div>
@@ -245,23 +280,23 @@ export function ReasoningInterface({
       </div>
 
       {/* Query Input Card */}
-      <Card>
+      <Card className="shadow-xs">
         <form onSubmit={handleSubmit} noValidate>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-sm font-medium">Question</CardTitle>
-            <CardDescription className="text-xs">
+          <CardHeader className="pb-3 border-b border-border/60">
+            <CardTitle className="text-base font-semibold">Question</CardTitle>
+            <CardDescription className="text-xs md:text-sm">
               Describe what you want to understand about the codebase (e.g. architecture, authentication flows, data models).
             </CardDescription>
           </CardHeader>
 
-          <CardContent className="space-y-4">
-            <div className="space-y-1.5">
+          <CardContent className="space-y-4 pt-4">
+            <div className="space-y-2">
               <label
                 htmlFor="query-input"
-                className="text-xs font-medium text-foreground flex items-center justify-between"
+                className="text-sm font-medium text-foreground flex items-center justify-between"
               >
                 <span>Codebase Question <span className="text-destructive">*</span></span>
-                <span className="text-[11px] text-muted-foreground">Press Cmd+Enter to submit</span>
+                <span className="text-xs text-muted-foreground font-mono">Press Cmd+Enter to submit</span>
               </label>
               <Textarea
                 id="query-input"
@@ -271,15 +306,15 @@ export function ReasoningInterface({
                 onChange={handleQueryChange}
                 onKeyDown={handleKeyDown}
                 disabled={isQuerying}
-                rows={3}
+                rows={4}
                 aria-invalid={!!queryError}
                 aria-describedby={queryError ? "query-error" : undefined}
-                className={queryError ? "border-destructive focus-visible:ring-destructive/20" : ""}
+                className={`text-sm md:text-base ${queryError ? "border-destructive focus-visible:ring-destructive/20" : ""}`}
                 required
               />
               {queryError && (
                 <p id="query-error" className="text-xs text-destructive flex items-center gap-1" role="alert">
-                  <AlertCircle className="h-3 w-3" />
+                  <AlertCircle className="h-3.5 w-3.5" />
                   {queryError}
                 </p>
               )}
@@ -287,8 +322,8 @@ export function ReasoningInterface({
 
             {/* Limit Selector */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
-              <div className="flex items-center gap-2">
-                <label htmlFor="limit-input" className="text-xs font-medium text-foreground whitespace-nowrap">
+              <div className="flex items-center gap-2.5">
+                <label htmlFor="limit-input" className="text-sm font-medium text-foreground whitespace-nowrap">
                   Retrieval Chunk Budget:
                 </label>
                 <Input
@@ -300,10 +335,10 @@ export function ReasoningInterface({
                   value={limit}
                   onChange={handleLimitChange}
                   disabled={isQuerying}
-                  className="w-20 h-7 text-xs font-mono"
+                  className="w-24 h-9 text-sm font-mono"
                   aria-invalid={!!limitError}
                 />
-                <span className="text-[11px] text-muted-foreground">(1–100 chunks, default 10)</span>
+                <span className="text-xs text-muted-foreground">(1–100 chunks, default 10)</span>
               </div>
 
               {limitError && (
@@ -423,29 +458,29 @@ export function ReasoningInterface({
             <div className="lg:col-span-5 space-y-4">
               <div className="flex items-center justify-between">
                 <div className="space-y-0.5">
-                  <h3 className="text-sm font-semibold tracking-tight flex items-center gap-1.5">
-                    <CheckCircle2 className="h-4 w-4 text-primary" />
+                  <h3 className="text-base font-semibold tracking-tight flex items-center gap-2">
+                    <CheckCircle2 className="h-4.5 w-4.5 text-primary" />
                     Validated Citations
                   </h3>
-                  <p className="text-[11px] text-muted-foreground">
+                  <p className="text-xs text-muted-foreground">
                     Click a citation to locate its matching retrieved source chunk.
                   </p>
                 </div>
                 {citationStats && (
-                  <Badge variant="secondary" className="font-mono text-[10px]">
+                  <Badge variant="secondary" className="font-mono text-xs">
                     {citationStats.verified} / {citationStats.total} verified
                   </Badge>
                 )}
               </div>
 
               {queryResponse.citations.length === 0 ? (
-                <Card className="border-dashed p-4 text-center">
-                  <p className="text-xs text-muted-foreground">
+                <Card className="border-dashed p-6 text-center">
+                  <p className="text-sm text-muted-foreground">
                     No citations were extracted from the generated answer.
                   </p>
                 </Card>
               ) : (
-                <div className="space-y-2.5">
+                <div className="space-y-3">
                   {queryResponse.citations.map((citation, idx) => {
                     const isSelected = selectedCitationIndex === idx;
                     const match = matchCitationToSource(citation, queryResponse.sources);
@@ -454,7 +489,7 @@ export function ReasoningInterface({
                       <div
                         key={idx}
                         onClick={() => handleCitationClick(idx)}
-                        className={`rounded-lg border p-3 text-xs transition-all cursor-pointer ${
+                        className={`rounded-xl border p-3.5 text-sm transition-all cursor-pointer ${
                           isSelected
                             ? "border-primary bg-primary/5 shadow-sm"
                             : "border-border bg-card hover:border-border/80 hover:bg-muted/30"
@@ -462,13 +497,13 @@ export function ReasoningInterface({
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="space-y-1">
-                            <code className="text-xs font-mono font-medium text-foreground bg-muted/60 px-1.5 py-0.5 rounded">
+                            <code className="text-xs md:text-sm font-mono font-medium text-foreground bg-muted/60 px-2 py-0.5 rounded">
                               {citation.raw_text}
                             </code>
-                            <div className="text-[11px] text-muted-foreground">
+                            <div className="text-xs text-muted-foreground">
                               <span>{citation.file_path}</span>
                               {citation.start_line !== null && citation.end_line !== null && (
-                                <span className="font-mono ml-1">
+                                <span className="font-mono ml-1 font-medium">
                                   :{citation.start_line}-{citation.end_line}
                                 </span>
                               )}
@@ -477,40 +512,40 @@ export function ReasoningInterface({
 
                           {/* Citation Status Badge */}
                           {citation.status === "verified" && (
-                            <Badge variant="outline" className="border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 gap-1 text-[10px]">
-                              <CheckCircle2 className="h-3 w-3" />
+                            <Badge variant="outline" className="border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 gap-1 text-xs">
+                              <CheckCircle2 className="h-3.5 w-3.5" />
                               Verified
                             </Badge>
                           )}
                           {citation.status === "out_of_bounds" && (
-                            <Badge variant="outline" className="border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400 gap-1 text-[10px]">
-                              <AlertCircle className="h-3 w-3" />
+                            <Badge variant="outline" className="border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400 gap-1 text-xs">
+                              <AlertCircle className="h-3.5 w-3.5" />
                               Out of Bounds
                             </Badge>
                           )}
                           {citation.status === "unretrieved_file" && (
-                            <Badge variant="outline" className="border-rose-500/40 bg-rose-500/10 text-rose-600 dark:text-rose-400 gap-1 text-[10px]">
-                              <FileX className="h-3 w-3" />
+                            <Badge variant="outline" className="border-rose-500/40 bg-rose-500/10 text-rose-600 dark:text-rose-400 gap-1 text-xs">
+                              <FileX className="h-3.5 w-3.5" />
                               Unretrieved File
                             </Badge>
                           )}
                           {citation.status === "malformed" && (
-                            <Badge variant="outline" className="border-slate-500/40 bg-slate-500/10 text-slate-600 dark:text-slate-400 gap-1 text-[10px]">
-                              <AlertTriangle className="h-3 w-3" />
+                            <Badge variant="outline" className="border-slate-500/40 bg-slate-500/10 text-slate-600 dark:text-slate-400 gap-1 text-xs">
+                              <AlertTriangle className="h-3.5 w-3.5" />
                               Malformed
                             </Badge>
                           )}
                         </div>
 
                         {/* Status explanation */}
-                        <p className="mt-2 text-[11px] text-muted-foreground border-t border-border/50 pt-1.5 leading-normal">
+                        <p className="mt-2.5 text-xs text-muted-foreground border-t border-border/50 pt-2 leading-relaxed">
                           {match.explanation}
                         </p>
 
                         {isSelected && match.matchedSourceIndex >= 0 && (
-                          <div className="mt-2 text-[11px] font-medium text-primary flex items-center gap-1">
+                          <div className="mt-2.5 text-xs font-medium text-primary flex items-center gap-1.5">
                             <span>Highlighted in Evidence Chunk #{match.matchedSourceIndex + 1}</span>
-                            <ArrowRight className="h-3 w-3" />
+                            <ArrowRight className="h-3.5 w-3.5" />
                           </div>
                         )}
                       </div>
@@ -523,18 +558,18 @@ export function ReasoningInterface({
             {/* Right column: Retrieved Evidence Sources */}
             <div className="lg:col-span-7 space-y-4">
               <div className="space-y-0.5">
-                <h3 className="text-sm font-semibold tracking-tight flex items-center gap-1.5">
-                  <FileCode2 className="h-4 w-4 text-primary" />
+                <h3 className="text-base font-semibold tracking-tight flex items-center gap-2">
+                  <FileCode2 className="h-4.5 w-4.5 text-primary" />
                   Retrieved Grounding Sources ({queryResponse.sources.length})
                 </h3>
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   Ordered code chunks supplied as contextual grounding to the reasoning model.
                 </p>
               </div>
 
               {queryResponse.sources.length === 0 ? (
-                <Card className="border-dashed p-4 text-center">
-                  <p className="text-xs text-muted-foreground">
+                <Card className="border-dashed p-6 text-center">
+                  <p className="text-sm text-muted-foreground">
                     No source chunks were retrieved for this query.
                   </p>
                 </Card>
@@ -549,29 +584,29 @@ export function ReasoningInterface({
                         ref={(el) => {
                           sourceRefs.current[idx] = el;
                         }}
-                        className={`rounded-lg border p-4 text-xs space-y-2.5 transition-all ${
+                        className={`rounded-xl border p-4 text-sm space-y-3 transition-all ${
                           isMatchedBySelectedCitation
                             ? "border-primary ring-2 ring-primary/30 bg-primary/5 shadow-md"
                             : "border-border bg-card"
                         }`}
                       >
                         {/* Source Header */}
-                        <div className="flex items-start justify-between gap-2 border-b border-border/60 pb-2">
-                          <div className="flex items-center gap-2">
-                            <span className="flex h-5 w-5 items-center justify-center rounded bg-muted font-mono text-[10px] font-bold text-muted-foreground">
+                        <div className="flex items-start justify-between gap-2 border-b border-border/60 pb-2.5">
+                          <div className="flex items-center gap-2.5">
+                            <span className="flex h-6 w-6 items-center justify-center rounded bg-muted font-mono text-xs font-bold text-muted-foreground">
                               #{idx + 1}
                             </span>
-                            <span className="font-mono text-xs font-semibold text-foreground truncate max-w-sm">
+                            <span className="font-mono text-sm font-semibold text-foreground truncate max-w-sm">
                               {source.file_path}
                             </span>
                           </div>
-                          <Badge variant="secondary" className="font-mono text-[10px]">
+                          <Badge variant="secondary" className="font-mono text-xs">
                             {source.language}
                           </Badge>
                         </div>
 
                         {/* Chunk Lines & Symbol Identity */}
-                        <div className="grid grid-cols-2 gap-2 text-[11px]">
+                        <div className="grid grid-cols-2 gap-2 text-xs">
                           <div>
                             <span className="text-muted-foreground">Chunk Range: </span>
                             <span className="font-mono font-medium text-foreground">
@@ -596,7 +631,7 @@ export function ReasoningInterface({
                         </div>
 
                         {/* Ranking & Score Metadata */}
-                        <div className="rounded border border-border/50 bg-muted/40 p-2 text-[10px] font-mono grid grid-cols-3 sm:grid-cols-4 gap-x-2 gap-y-1 text-muted-foreground">
+                        <div className="rounded-lg border border-border/50 bg-muted/40 p-2.5 text-xs font-mono grid grid-cols-3 sm:grid-cols-4 gap-x-3 gap-y-1 text-muted-foreground">
                           <div>
                             <span>Score: </span>
                             <span className="text-foreground font-semibold">

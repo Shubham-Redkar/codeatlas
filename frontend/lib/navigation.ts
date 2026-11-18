@@ -15,25 +15,25 @@ export const WORKSPACE_NAV_CONFIG: NavItemConfig[] = [
   {
     id: "repositories",
     title: "Repositories",
-    description: "Codebase ingestion & AST indexing",
+    description: "Ingestion & symbol indexing",
     iconName: "FolderGit2",
   },
   {
     id: "explorer",
     title: "Code Explorer",
-    description: "Monaco viewer & symbol intelligence",
+    description: "Monaco viewer & symbols",
     iconName: "FileCode2",
   },
   {
     id: "graph",
     title: "Dependency Graph",
-    description: "File-level import & topology visualization",
+    description: "File import topologies",
     iconName: "GitFork",
   },
   {
     id: "reasoning",
     title: "Hybrid Reasoning",
-    description: "Dense vector retrieval & verified citations",
+    description: "AI queries & citations",
     iconName: "Search",
   },
 ];

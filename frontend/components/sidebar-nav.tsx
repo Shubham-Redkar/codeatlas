@@ -47,24 +47,24 @@ export function SidebarNav({
 }: SidebarNavProps) {
   const navContent = (
     <div className="flex h-full flex-col justify-between p-4 bg-sidebar text-sidebar-foreground border-r border-sidebar-border">
-      {/* Brand & Section Navigation */}
+      {/* Top Section: Brand, Active Workspace, Navigation Items */}
       <div className="space-y-6">
         {/* Brand Header */}
-        <div className="flex items-center justify-between pb-2 border-b border-sidebar-border/60">
+        <div className="flex items-center justify-between pb-3 border-b border-sidebar-border/60">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-sm shadow-primary/20 ring-1 ring-primary/40">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm shadow-primary/20 ring-1 ring-primary/40">
               <Code2 className="h-5 w-5" />
             </div>
             <div>
-              <div className="flex items-center gap-1.5">
-                <span className="font-semibold tracking-tight text-sm text-foreground">
+              <div className="flex items-center gap-2">
+                <span className="font-bold tracking-tight text-base text-foreground">
                   CodeAtlas
                 </span>
-                <span className="rounded bg-primary/10 text-primary dark:bg-primary/20 px-1.5 py-0.2 text-[10px] font-mono font-medium">
+                <span className="rounded bg-primary/10 text-primary dark:bg-primary/20 px-1.5 py-0.5 text-xs font-mono font-medium">
                   v1.0
                 </span>
               </div>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 Code Intelligence Platform
               </p>
             </div>
@@ -74,7 +74,7 @@ export function SidebarNav({
           <div className="md:hidden">
             <Button
               variant="ghost"
-              size="icon-xs"
+              size="icon-sm"
               onClick={onCloseMobile}
               aria-label="Close navigation sidebar"
             >
@@ -84,37 +84,37 @@ export function SidebarNav({
         </div>
 
         {/* Active Repository Widget in Sidebar */}
-        <div className="rounded-lg border border-border bg-card/60 p-3 shadow-xs">
-          <div className="flex items-center justify-between mb-1.5">
-            <span className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground flex items-center gap-1">
-              <Layers className="h-3 w-3 text-primary" />
+        <div className="rounded-xl border border-border bg-card/60 p-3.5 shadow-xs">
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-xs font-mono uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+              <Layers className="h-3.5 w-3.5 text-primary" />
               Active Workspace
             </span>
             {activeRepository && (
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+              <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
             )}
           </div>
 
           {activeRepository ? (
-            <div className="space-y-1">
-              <p className="text-xs font-semibold text-foreground truncate">
+            <div className="space-y-1.5">
+              <p className="text-sm font-semibold text-foreground truncate">
                 {activeRepository.name}
               </p>
-              <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                <span className="truncate max-w-[110px] font-mono">
+              <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                <span className="font-mono truncate max-w-[120px]">
                   {activeRepository.branch}
                 </span>
                 <span>&bull;</span>
                 <Badge
                   variant="secondary"
-                  className="font-mono text-[9px] h-3.5 px-1 font-normal"
+                  className="font-mono text-xs h-4 px-1.5 font-normal"
                 >
                   {activeRepository.file_count} files
                 </Badge>
               </div>
             </div>
           ) : (
-            <div className="text-[11px] text-muted-foreground italic">
+            <div className="text-xs text-muted-foreground leading-relaxed">
               No repository selected.
               <button
                 type="button"
@@ -122,7 +122,7 @@ export function SidebarNav({
                   onSelectSection("repositories");
                   onCloseMobile();
                 }}
-                className="block text-primary hover:underline font-normal not-italic mt-0.5"
+                className="block text-primary hover:underline font-medium not-italic mt-1"
               >
                 Ingest repository &rarr;
               </button>
@@ -131,8 +131,8 @@ export function SidebarNav({
         </div>
 
         {/* Navigation Items List */}
-        <div className="space-y-1">
-          <span className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground px-2 block mb-2">
+        <div className="space-y-1.5">
+          <span className="text-xs font-mono uppercase tracking-wider text-muted-foreground px-2.5 block mb-2">
             Workspace
           </span>
 
@@ -149,27 +149,29 @@ export function SidebarNav({
                     onSelectSection(item.id);
                     onCloseMobile();
                   }}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-medium transition-all text-left group ${
+                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-all text-left group ${
                     isActive
                       ? "bg-primary text-primary-foreground shadow-sm shadow-primary/20 font-semibold"
-                      : "text-muted-foreground hover:text-foreground hover:bg-muted/70"
+                      : "text-muted-foreground hover:text-foreground hover:bg-muted/70 font-medium"
                   }`}
                   aria-current={isActive ? "page" : undefined}
                 >
                   <Icon
-                    className={`h-4 w-4 shrink-0 transition-colors ${
+                    className={`h-4.5 w-4.5 shrink-0 transition-colors ${
                       isActive
                         ? "text-primary-foreground"
                         : "text-muted-foreground group-hover:text-primary"
                     }`}
                   />
-                  <div className="flex-1 truncate">
-                    <span className="block truncate">{item.title}</span>
+                  <div className="flex-1">
+                    <span className="block font-medium leading-tight">
+                      {item.title}
+                    </span>
                     <span
-                      className={`block text-[10px] truncate ${
+                      className={`block text-xs leading-normal mt-0.5 ${
                         isActive
                           ? "text-primary-foreground/80 font-normal"
-                          : "text-muted-foreground/80 font-normal"
+                          : "text-muted-foreground font-normal"
                       }`}
                     >
                       {item.description}
@@ -184,15 +186,15 @@ export function SidebarNav({
 
       {/* Sidebar Footer: Engine Specs & Status */}
       <div className="pt-4 border-t border-sidebar-border/60 space-y-2">
-        <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-          <span className="flex items-center gap-1.5 font-mono">
-            <Sparkles className="h-3 w-3 text-primary" />
-            CodeAtlas Intelligence
+        <div className="flex items-center justify-between text-xs text-muted-foreground">
+          <span className="flex items-center gap-1.5 font-medium">
+            <Sparkles className="h-3.5 w-3.5 text-primary" />
+            CodeAtlas Platform
           </span>
-          <span className="font-mono text-[10px]">Dev</span>
+          <span className="font-mono text-xs text-muted-foreground/80">Dev</span>
         </div>
-        <p className="text-[10px] text-muted-foreground/80 leading-relaxed">
-          Hybrid dense vector search, code graphs, &amp; validated LLM reasoning.
+        <p className="text-xs text-muted-foreground/80 leading-relaxed">
+          Vector search, dependency graphs, &amp; validated LLM reasoning.
         </p>
       </div>
     </div>
@@ -201,7 +203,7 @@ export function SidebarNav({
   return (
     <>
       {/* Desktop Persistent Left Sidebar */}
-      <aside className="hidden md:flex md:w-64 md:shrink-0 md:flex-col fixed inset-y-0 left-0 z-30">
+      <aside className="hidden md:flex md:w-72 md:shrink-0 md:flex-col fixed inset-y-0 left-0 z-30">
         {navContent}
       </aside>
 

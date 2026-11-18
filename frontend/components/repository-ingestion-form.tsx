@@ -156,93 +156,93 @@ export function RepositoryIngestionForm({
             <CardHeader className="pb-4 border-b border-border/60">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-                    <CheckCircle2 className="h-5 w-5" />
+                  <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                    <CheckCircle2 className="h-6 w-6" />
                   </div>
-                  <div>
-                    <CardTitle className="text-base font-semibold">
+                  <div className="space-y-0.5">
+                    <CardTitle className="text-xl font-bold tracking-tight text-foreground">
                       Repository Successfully Ingested
                     </CardTitle>
-                    <CardDescription className="text-xs">
+                    <CardDescription className="text-sm text-muted-foreground">
                       AST symbol definitions extracted and dependency graph indexed.
                     </CardDescription>
                   </div>
                 </div>
                 <Badge
                   variant="outline"
-                  className="border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-mono text-[11px]"
+                  className="border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-mono text-xs px-2.5 py-0.5"
                 >
                   Active Workspace
                 </Badge>
               </div>
             </CardHeader>
 
-            <CardContent className="space-y-4 pt-5">
-              <div className="rounded-lg border border-border bg-muted/30 p-4 space-y-3">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 border-b border-border/60 pb-2.5">
-                  <span className="text-xs font-medium text-muted-foreground">
+            <CardContent className="space-y-5 pt-5">
+              <div className="rounded-xl border border-border bg-muted/30 p-5 space-y-3.5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 border-b border-border/60 pb-3">
+                  <span className="text-sm font-medium text-muted-foreground">
                     Repository Name
                   </span>
-                  <span className="text-sm font-semibold text-foreground flex items-center gap-1.5">
-                    <FolderGit2 className="h-4 w-4 text-primary" />
+                  <span className="text-base font-semibold text-foreground flex items-center gap-2">
+                    <FolderGit2 className="h-4.5 w-4.5 text-primary" />
                     {displayedRepo.name}
                   </span>
                 </div>
 
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 border-b border-border/60 pb-2.5">
-                  <span className="text-xs font-medium text-muted-foreground">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 border-b border-border/60 pb-3">
+                  <span className="text-sm font-medium text-muted-foreground">
                     Source URL
                   </span>
                   <a
                     href={displayedRepo.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-xs font-mono text-primary hover:underline flex items-center gap-1 truncate max-w-sm"
+                    className="text-sm font-mono text-primary hover:underline flex items-center gap-1.5 truncate max-w-sm"
                   >
                     <span className="truncate">{displayedRepo.url}</span>
-                    <ExternalLink className="h-3 w-3 shrink-0" />
+                    <ExternalLink className="h-3.5 w-3.5 shrink-0" />
                   </a>
                 </div>
 
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 border-b border-border/60 pb-2.5">
-                  <span className="text-xs font-medium text-muted-foreground">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 border-b border-border/60 pb-3">
+                  <span className="text-sm font-medium text-muted-foreground">
                     Branch Context
                   </span>
-                  <span className="text-xs font-mono text-foreground flex items-center gap-1">
-                    <GitBranch className="h-3.5 w-3.5 text-muted-foreground" />
+                  <span className="text-sm font-mono text-foreground flex items-center gap-1.5">
+                    <GitBranch className="h-4 w-4 text-muted-foreground" />
                     {displayedRepo.branch}
                   </span>
                 </div>
 
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 border-b border-border/60 pb-2.5">
-                  <span className="text-xs font-medium text-muted-foreground">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 border-b border-border/60 pb-3">
+                  <span className="text-sm font-medium text-muted-foreground">
                     Indexed Files
                   </span>
-                  <Badge variant="secondary" className="font-mono text-xs w-fit">
+                  <Badge variant="secondary" className="font-mono text-xs px-2 py-0.5 w-fit">
                     {displayedRepo.file_count}{" "}
                     {displayedRepo.file_count === 1 ? "file" : "files"}
                   </Badge>
                 </div>
 
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 pt-0.5">
-                  <span className="text-xs font-medium text-muted-foreground">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 pt-1">
+                  <span className="text-sm font-medium text-muted-foreground">
                     Repository UUID
                   </span>
                   <div className="flex items-center gap-2">
-                    <code className="text-[11px] font-mono bg-background px-2 py-0.5 rounded border border-border">
+                    <code className="text-xs font-mono bg-background px-2.5 py-1 rounded-md border border-border">
                       {displayedRepo.id}
                     </code>
                     <Button
                       variant="ghost"
-                      size="icon-xs"
+                      size="icon-sm"
                       onClick={() => handleCopyId(displayedRepo.id)}
                       title="Copy Repository UUID"
                       aria-label="Copy Repository UUID"
                     >
                       {copiedId ? (
-                        <Check className="h-3.5 w-3.5 text-emerald-500" />
+                        <Check className="h-4 w-4 text-emerald-500" />
                       ) : (
-                        <Copy className="h-3.5 w-3.5" />
+                        <Copy className="h-4 w-4" />
                       )}
                     </Button>
                   </div>
@@ -251,36 +251,36 @@ export function RepositoryIngestionForm({
 
               {/* Quick Navigation Action Grid */}
               {onNavigateToSection && (
-                <div className="space-y-2 pt-1">
-                  <span className="text-xs font-medium text-muted-foreground">
+                <div className="space-y-2.5 pt-1">
+                  <span className="text-sm font-medium text-muted-foreground">
                     Next Exploration Actions
                   </span>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                     <Button
                       variant="outline"
-                      size="sm"
+                      size="default"
                       onClick={() => onNavigateToSection("explorer")}
-                      className="justify-start gap-2 h-9 text-xs"
+                      className="justify-start gap-2 h-10 text-sm font-medium"
                     >
-                      <FileCode2 className="h-3.5 w-3.5 text-primary" />
+                      <FileCode2 className="h-4 w-4 text-primary" />
                       <span>Code Explorer</span>
                     </Button>
                     <Button
                       variant="outline"
-                      size="sm"
+                      size="default"
                       onClick={() => onNavigateToSection("graph")}
-                      className="justify-start gap-2 h-9 text-xs"
+                      className="justify-start gap-2 h-10 text-sm font-medium"
                     >
-                      <GitFork className="h-3.5 w-3.5 text-primary" />
+                      <GitFork className="h-4 w-4 text-primary" />
                       <span>Dependency Graph</span>
                     </Button>
                     <Button
                       variant="outline"
-                      size="sm"
+                      size="default"
                       onClick={() => onNavigateToSection("reasoning")}
-                      className="justify-start gap-2 h-9 text-xs"
+                      className="justify-start gap-2 h-10 text-sm font-medium"
                     >
-                      <Sparkles className="h-3.5 w-3.5 text-primary" />
+                      <Sparkles className="h-4 w-4 text-primary" />
                       <span>Hybrid Reasoning</span>
                     </Button>
                   </div>
@@ -288,12 +288,12 @@ export function RepositoryIngestionForm({
               )}
             </CardContent>
 
-            <CardFooter className="flex items-center justify-between pt-3 border-t border-border/60">
+            <CardFooter className="flex items-center justify-between pt-4 border-t border-border/60">
               <Button
                 variant="outline"
                 size="sm"
                 onClick={handleIngestAnother}
-                className="gap-1.5 text-xs"
+                className="gap-2 text-xs font-medium"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
                 Ingest Another Repository
@@ -306,16 +306,16 @@ export function RepositoryIngestionForm({
         ) : (
           /* Ingestion Input Form Card */
           <Card className="shadow-sm">
-            <CardHeader className="pb-4">
+            <CardHeader className="pb-4 border-b border-border/60">
               <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
-                  <FolderGit2 className="h-5 w-5" />
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                  <FolderGit2 className="h-5.5 w-5.5" />
                 </div>
-                <div>
-                  <CardTitle className="text-base font-semibold">
+                <div className="space-y-0.5">
+                  <CardTitle className="text-xl font-bold tracking-tight text-foreground">
                     Ingest Git Repository
                   </CardTitle>
-                  <CardDescription className="text-xs">
+                  <CardDescription className="text-sm text-muted-foreground">
                     Clone and analyze a remote repository to build symbol indexes and dependency graphs.
                   </CardDescription>
                 </div>
@@ -323,17 +323,17 @@ export function RepositoryIngestionForm({
             </CardHeader>
 
             <form onSubmit={handleSubmit} noValidate>
-              <CardContent className="space-y-4">
+              <CardContent className="space-y-4 pt-5">
                 {/* Repository URL Input */}
-                <div className="space-y-1.5">
+                <div className="space-y-2">
                   <label
                     htmlFor="repository-url"
-                    className="text-xs font-medium text-foreground flex items-center justify-between"
+                    className="text-sm font-medium text-foreground flex items-center justify-between"
                   >
                     <span>
                       Repository Git URL <span className="text-destructive">*</span>
                     </span>
-                    <Badge variant="outline" className="text-[10px] h-4 font-mono">
+                    <Badge variant="outline" className="text-xs h-5 font-mono">
                       HTTP / HTTPS
                     </Badge>
                   </label>
@@ -347,37 +347,37 @@ export function RepositoryIngestionForm({
                     disabled={isSubmitting}
                     aria-invalid={!!urlError}
                     aria-describedby={urlError ? "repo-url-error" : "repo-url-hint"}
-                    className={
+                    className={`h-11 text-sm md:text-base px-3.5 ${
                       urlError
                         ? "border-destructive focus-visible:ring-destructive/20"
                         : ""
-                    }
+                    }`}
                     required
                   />
                   {urlError ? (
                     <p
                       id="repo-url-error"
-                      className="text-xs text-destructive flex items-center gap-1"
+                      className="text-xs text-destructive flex items-center gap-1.5"
                       role="alert"
                     >
-                      <AlertCircle className="h-3 w-3" />
+                      <AlertCircle className="h-3.5 w-3.5" />
                       {urlError}
                     </p>
                   ) : (
-                    <p id="repo-url-hint" className="text-[11px] text-muted-foreground">
+                    <p id="repo-url-hint" className="text-xs text-muted-foreground">
                       Enter any publicly accessible Git repository URL.
                     </p>
                   )}
                 </div>
 
                 {/* Optional Branch Input */}
-                <div className="space-y-1.5">
+                <div className="space-y-2">
                   <label
                     htmlFor="repository-branch"
-                    className="text-xs font-medium text-foreground flex items-center justify-between"
+                    className="text-sm font-medium text-foreground flex items-center justify-between"
                   >
                     <span>Branch Name</span>
-                    <span className="text-[11px] text-muted-foreground">
+                    <span className="text-xs text-muted-foreground">
                       Optional
                     </span>
                   </label>
@@ -393,19 +393,19 @@ export function RepositoryIngestionForm({
                     aria-describedby={
                       branchError ? "repo-branch-error" : undefined
                     }
-                    className={
+                    className={`h-11 text-sm md:text-base px-3.5 ${
                       branchError
                         ? "border-destructive focus-visible:ring-destructive/20"
                         : ""
-                    }
+                    }`}
                   />
                   {branchError && (
                     <p
                       id="repo-branch-error"
-                      className="text-xs text-destructive flex items-center gap-1"
+                      className="text-xs text-destructive flex items-center gap-1.5"
                       role="alert"
                     >
-                      <AlertCircle className="h-3 w-3" />
+                      <AlertCircle className="h-3.5 w-3.5" />
                       {branchError}
                     </p>
                   )}
@@ -414,15 +414,15 @@ export function RepositoryIngestionForm({
                 {/* API Error Notification */}
                 {apiError && (
                   <div
-                    className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive flex items-start gap-2"
+                    className="rounded-xl border border-destructive/30 bg-destructive/10 p-3.5 text-xs text-destructive flex items-start gap-2.5"
                     role="alert"
                   >
                     <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
                     <div>
-                      <p className="font-medium">Ingestion Failed</p>
-                      <p className="text-[11px] mt-0.5 opacity-90">{apiError}</p>
+                      <p className="font-semibold text-sm">Ingestion Failed</p>
+                      <p className="text-xs mt-0.5 opacity-90">{apiError}</p>
                       {apiErrorCode && (
-                        <p className="text-[10px] font-mono mt-1 opacity-75">
+                        <p className="text-xs font-mono mt-1 opacity-75">
                           Code: {apiErrorCode}
                         </p>
                       )}
@@ -431,23 +431,23 @@ export function RepositoryIngestionForm({
                 )}
               </CardContent>
 
-              <CardFooter className="flex items-center justify-between pt-2 border-t border-border/60">
-                <span className="text-[11px] text-muted-foreground">
-                  Fast clone, AST symbol parsing, &amp; vector embedding.
+              <CardFooter className="flex items-center justify-between pt-3 border-t border-border/60">
+                <span className="text-xs text-muted-foreground">
+                  AST symbol parsing &amp; vector embedding pipeline.
                 </span>
                 <Button
                   type="submit"
                   disabled={isSubmitting}
-                  className="gap-2 text-xs font-medium min-w-[140px]"
+                  className="gap-2 h-11 px-6 text-sm font-medium min-w-[150px]"
                 >
                   {isSubmitting ? (
                     <>
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      <Loader2 className="h-4 w-4 animate-spin" />
                       <span>Ingesting Codebase...</span>
                     </>
                   ) : (
                     <>
-                      <Sparkles className="h-3.5 w-3.5" />
+                      <Sparkles className="h-4 w-4" />
                       <span>Ingest Repository</span>
                     </>
                   )}
@@ -461,72 +461,72 @@ export function RepositoryIngestionForm({
       {/* Right Column: Platform Architecture & Capabilities Onboarding Guide */}
       <div className="lg:col-span-5 space-y-4">
         <div className="space-y-1">
-          <h3 className="text-sm font-semibold tracking-tight text-foreground flex items-center gap-2">
-            <Layers className="h-4 w-4 text-primary" />
+          <h3 className="text-base font-bold tracking-tight text-foreground flex items-center gap-2">
+            <Layers className="h-4.5 w-4.5 text-primary" />
             CodeAtlas Intelligence Engine
           </h3>
-          <p className="text-xs text-muted-foreground">
-            A deterministic code intelligence and verified reasoning pipeline for software repositories.
+          <p className="text-xs md:text-sm text-muted-foreground leading-relaxed">
+            Deterministic code intelligence and verified reasoning pipeline for software repositories.
           </p>
         </div>
 
-        <div className="grid grid-cols-1 gap-3">
-          {/* Capability 1 */}
-          <div className="rounded-lg border border-border bg-card/60 p-3.5 space-y-1.5 shadow-xs">
-            <div className="flex items-center gap-2">
-              <div className="flex h-6 w-6 items-center justify-center rounded-md bg-blue-500/10 text-primary">
-                <Code2 className="h-3.5 w-3.5" />
+        <div className="grid grid-cols-1 gap-3.5">
+          {/* Capability 1: AST Symbols */}
+          <div className="rounded-xl border border-border bg-card/60 p-4 space-y-2 shadow-xs">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-500/10 text-primary">
+                <Code2 className="h-4 w-4" />
               </div>
-              <h4 className="text-xs font-semibold text-foreground">
+              <h4 className="text-sm font-semibold text-foreground">
                 1. AST Symbol &amp; Definition Indexing
               </h4>
             </div>
-            <p className="text-[11px] text-muted-foreground leading-relaxed pl-8">
-              Tree-sitter extracts function signatures, class boundaries, and symbol definitions into queryable SQLite records.
+            <p className="text-xs md:text-sm text-muted-foreground leading-relaxed pl-9.5">
+              Tree-sitter extracts function signatures, class boundaries, and symbol declarations into structured database records.
             </p>
           </div>
 
-          {/* Capability 2 */}
-          <div className="rounded-lg border border-border bg-card/60 p-3.5 space-y-1.5 shadow-xs">
-            <div className="flex items-center gap-2">
-              <div className="flex h-6 w-6 items-center justify-center rounded-md bg-sky-500/10 text-sky-500">
-                <Network className="h-3.5 w-3.5" />
+          {/* Capability 2: Dependency Topologies */}
+          <div className="rounded-xl border border-border bg-card/60 p-4 space-y-2 shadow-xs">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-7 w-7 items-center justify-center rounded-md bg-sky-500/10 text-sky-500">
+                <Network className="h-4 w-4" />
               </div>
-              <h4 className="text-xs font-semibold text-foreground">
+              <h4 className="text-sm font-semibold text-foreground">
                 2. Cross-File Dependency Topologies
               </h4>
             </div>
-            <p className="text-[11px] text-muted-foreground leading-relaxed pl-8">
-              Analyzes import declarations and file references to establish direct and transitive import graphs for impact analysis.
+            <p className="text-xs md:text-sm text-muted-foreground leading-relaxed pl-9.5">
+              Analyzes import declarations and module references to establish direct and transitive dependency graphs for impact analysis.
             </p>
           </div>
 
-          {/* Capability 3 */}
-          <div className="rounded-lg border border-border bg-card/60 p-3.5 space-y-1.5 shadow-xs">
-            <div className="flex items-center gap-2">
-              <div className="flex h-6 w-6 items-center justify-center rounded-md bg-purple-500/10 text-purple-500">
-                <Search className="h-3.5 w-3.5" />
+          {/* Capability 3: Vector & Graph Retrieval */}
+          <div className="rounded-xl border border-border bg-card/60 p-4 space-y-2 shadow-xs">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-7 w-7 items-center justify-center rounded-md bg-purple-500/10 text-purple-500">
+                <Search className="h-4 w-4" />
               </div>
-              <h4 className="text-xs font-semibold text-foreground">
-                3. Hybrid Dense Vector &amp; BM25 Retrieval
+              <h4 className="text-sm font-semibold text-foreground">
+                3. Hybrid Semantic Vector &amp; Graph Retrieval
               </h4>
             </div>
-            <p className="text-[11px] text-muted-foreground leading-relaxed pl-8">
-              Combines semantic vector embeddings with keyword search via Reciprocal Rank Fusion (RRF) for accurate context grounding.
+            <p className="text-xs md:text-sm text-muted-foreground leading-relaxed pl-9.5">
+              Combines dense vector embeddings with symbol graph expansion via Reciprocal Rank Fusion (RRF) for relevant context retrieval.
             </p>
           </div>
 
-          {/* Capability 4 */}
-          <div className="rounded-lg border border-border bg-card/60 p-3.5 space-y-1.5 shadow-xs">
-            <div className="flex items-center gap-2">
-              <div className="flex h-6 w-6 items-center justify-center rounded-md bg-emerald-500/10 text-emerald-500">
-                <ShieldCheck className="h-3.5 w-3.5" />
+          {/* Capability 4: Verified Citations */}
+          <div className="rounded-xl border border-border bg-card/60 p-4 space-y-2 shadow-xs">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-7 w-7 items-center justify-center rounded-md bg-emerald-500/10 text-emerald-500">
+                <ShieldCheck className="h-4 w-4" />
               </div>
-              <h4 className="text-xs font-semibold text-foreground">
-                4. Verified Citation Validation
+              <h4 className="text-sm font-semibold text-foreground">
+                4. Deterministic Evidence Citation Validation
               </h4>
             </div>
-            <p className="text-[11px] text-muted-foreground leading-relaxed pl-8">
+            <p className="text-xs md:text-sm text-muted-foreground leading-relaxed pl-9.5">
               Cross-checks generated answer citations against actual retrieved source chunk line boundaries to prevent hallucinations.
             </p>
           </div>

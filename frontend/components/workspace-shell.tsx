@@ -59,7 +59,7 @@ export function WorkspaceShell() {
       />
 
       {/* Main Content Area (Offset by Sidebar on Desktop) */}
-      <div className="flex-1 md:pl-64 flex flex-col min-h-screen min-w-0">
+      <div className="flex-1 md:pl-72 flex flex-col min-h-screen min-w-0">
         {/* Sticky Top Workspace Header */}
         <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-border bg-background/80 px-4 md:px-8 backdrop-blur-md">
           {/* Left: Mobile Nav Toggle & Breadcrumbs */}
@@ -74,13 +74,13 @@ export function WorkspaceShell() {
               <Menu className="h-4 w-4" />
             </Button>
 
-            <div className="flex items-center gap-2 text-xs">
+            <div className="flex items-center gap-2 text-sm">
               <span className="font-semibold text-muted-foreground hidden sm:inline">
                 CodeAtlas
               </span>
               <span className="text-muted-foreground/60 hidden sm:inline">/</span>
               <span className="font-medium text-foreground tracking-tight flex items-center gap-1.5">
-                <SectionIcon className="h-4 w-4 text-primary" />
+                <SectionIcon className="h-4.5 w-4.5 text-primary" />
                 {currentNavItem.title}
               </span>
             </div>
@@ -133,12 +133,12 @@ export function WorkspaceShell() {
           {/* Section: Repositories */}
           {activeSection === "repositories" && (
             <div className="space-y-6">
-              <div className="space-y-1">
-                <h1 className="text-xl font-semibold tracking-tight text-foreground">
-                  Repository Ingestion &amp; AST Indexing
+              <div className="space-y-1.5">
+                <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-foreground">
+                  Repository Ingestion &amp; Codebase Indexing
                 </h1>
-                <p className="text-xs text-muted-foreground">
-                  Import a public Git codebase to parse symbols, construct module import topologies, and build dense vector embeddings.
+                <p className="text-sm md:text-base text-muted-foreground leading-relaxed">
+                  Import a Git repository to parse symbols, construct module import topologies, and build semantic code embeddings.
                 </p>
               </div>
 
@@ -181,17 +181,15 @@ export function WorkspaceShell() {
           )}
         </main>
 
-        {/* Refined Platform Status Bar / Footer */}
-        <footer className="border-t border-border py-3 px-4 md:px-8 bg-card/40 text-xs text-muted-foreground">
+        {/* Subtle, Truthful Platform Footer */}
+        <footer className="border-t border-border py-4 px-4 md:px-8 bg-card/40 text-xs text-muted-foreground">
           <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <span className="font-semibold text-foreground tracking-tight">CodeAtlas</span>
               <span>&bull;</span>
-              <span className="font-mono text-[11px]">
-                Engine: SQLite AST &bull; pgvector &bull; Ollama
-              </span>
+              <span>Developer Code Intelligence Platform</span>
             </div>
-            <div className="text-[11px] text-muted-foreground/80">
+            <div className="text-xs text-muted-foreground/90">
               Deterministic Code Intelligence &bull; Verified Citations
             </div>
           </div>
