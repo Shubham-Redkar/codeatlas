@@ -40,6 +40,29 @@ export function WorkspaceShell() {
   const [isMobileNavOpen, setIsMobileNavOpen] = React.useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = React.useState(false);
 
+  // Restore activeRepository from localStorage on client mount
+  React.useEffect(() => {
+    let isMounted = true;
+    try {
+      const stored = localStorage.getItem("codeatlas-active-repo");
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (parsed && typeof parsed === "object" && parsed.id) {
+          queueMicrotask(() => {
+            if (isMounted) {
+              setActiveRepository(parsed);
+            }
+          });
+        }
+      }
+    } catch {
+      // Ignore localStorage errors
+    }
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
   // Initialize responsive sidebar collapse state on tablet screens (768px <= width < 1024px)
   React.useEffect(() => {
     const handleResize = () => {
@@ -58,6 +81,20 @@ export function WorkspaceShell() {
 
   const handleRepositoryIngested = (repo: RepositoryResponse) => {
     setActiveRepository(repo);
+    try {
+      localStorage.setItem("codeatlas-active-repo", JSON.stringify(repo));
+    } catch {
+      // Ignore localStorage errors
+    }
+  };
+
+  const handleResetActiveRepo = () => {
+    setActiveRepository(null);
+    try {
+      localStorage.removeItem("codeatlas-active-repo");
+    } catch {
+      // Ignore localStorage errors
+    }
   };
 
   const currentNavItem =
@@ -163,7 +200,7 @@ export function WorkspaceShell() {
               <RepositoryIngestionForm
                 activeRepository={activeRepository}
                 onSuccess={handleRepositoryIngested}
-                onResetActive={() => setActiveRepository(null)}
+                onResetActive={handleResetActiveRepo}
                 onNavigateToSection={(section) => setActiveSection(section)}
               />
             </div>

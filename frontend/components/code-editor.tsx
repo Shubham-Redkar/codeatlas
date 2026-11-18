@@ -2,16 +2,17 @@
 
 import * as React from "react";
 import dynamic from "next/dynamic";
-import { Code2, Loader2 } from "lucide-react";
+import { Code2, FolderGit2, Loader2, Search } from "lucide-react";
 
 import { useTheme } from "./theme-provider";
+import { Button } from "@/components/ui/button";
 
 // Loading placeholder while Monaco's client-side bundle loads
 function EditorLoadingSkeleton() {
   return (
-    <div className="flex h-full min-h-[360px] w-full flex-col items-center justify-center gap-2 rounded-lg border border-border bg-card/60 p-6 text-muted-foreground">
+    <div className="flex h-full min-h-[560px] w-full flex-col items-center justify-center gap-3 rounded-lg border border-border bg-card/60 p-6 text-muted-foreground">
       <Loader2 className="h-6 w-6 animate-spin text-primary" />
-      <span className="text-xs font-medium">Initializing Monaco Editor...</span>
+      <span className="text-xs font-medium font-mono">Initializing Monaco Editor...</span>
     </div>
   );
 }
@@ -28,7 +29,10 @@ export interface CodeEditorProps {
   readOnly?: boolean;
   height?: string | number;
   theme?: "vs-dark" | "vs" | "light";
+  placeholderHeading?: string;
   placeholderMessage?: string;
+  onNavigateToReasoning?: () => void;
+  onNavigateToRepositories?: () => void;
   className?: string;
 }
 
@@ -36,9 +40,12 @@ export function CodeEditor({
   value = "",
   language = "plaintext",
   readOnly = true,
-  height = "420px",
+  height = "100%",
   theme,
-  placeholderMessage,
+  placeholderHeading = "No Source File Selected",
+  placeholderMessage = "Your repository has been indexed for code intelligence, but complete source file viewing is not currently exposed through the backend API.",
+  onNavigateToReasoning,
+  onNavigateToRepositories,
   className = "",
 }: CodeEditorProps) {
   const { theme: appTheme } = useTheme();
@@ -71,15 +78,19 @@ export function CodeEditor({
     [readOnly]
   );
 
-  const showPlaceholder = !value && placeholderMessage;
+  const showPlaceholder = !value;
 
   return (
     <div
-      className={`relative w-full overflow-hidden rounded-lg border border-border transition-colors shadow-sm ${
+      className={`relative w-full h-full min-h-[560px] flex flex-col overflow-hidden rounded-xl border border-border transition-colors shadow-card ${
         isDarkTheme ? "bg-[#1e1e1e]" : "bg-[#fffffe]"
       } ${className}`}
+      style={{
+        height: height || "100%",
+        minHeight: typeof height === "number" ? height : 560,
+      }}
     >
-      <div style={{ height }}>
+      <div className="relative flex-1 w-full h-full min-h-[560px]">
         <MonacoEditor
           height="100%"
           language={language}
@@ -90,19 +101,50 @@ export function CodeEditor({
         />
       </div>
 
-      {/* Non-intrusive empty-state placeholder overlay when no code content is available */}
+      {/* Professional IDE empty-state placeholder overlay when no code content is available */}
       {showPlaceholder && isEditorReady && (
         <div
-          className={`pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 p-6 text-center backdrop-blur-[1px] transition-colors ${
-            isDarkTheme ? "bg-[#1e1e1e]/85" : "bg-[#ffffff]/85"
+          className={`pointer-events-auto absolute inset-0 flex flex-col items-center justify-center gap-4 p-8 text-center backdrop-blur-xs transition-colors select-none ${
+            isDarkTheme ? "bg-[#1e1e1e]/90" : "bg-[#ffffff]/90"
           }`}
         >
-          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground">
-            <Code2 className="h-5 w-5" />
+          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 text-primary ring-1 ring-primary/20 shadow-xs">
+            <Code2 className="h-7 w-7" />
           </div>
-          <p className="max-w-md text-xs font-medium text-muted-foreground leading-relaxed">
-            {placeholderMessage}
-          </p>
+          <div className="space-y-1.5 max-w-md">
+            <h3 className="text-base font-semibold text-foreground tracking-tight">
+              {placeholderHeading}
+            </h3>
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              {placeholderMessage}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+            {onNavigateToReasoning && (
+              <Button
+                type="button"
+                variant="default"
+                size="sm"
+                onClick={onNavigateToReasoning}
+                className="h-8 text-xs font-medium gap-1.5 shadow-2xs"
+              >
+                <Search className="h-3.5 w-3.5" />
+                Query in Hybrid Reasoning
+              </Button>
+            )}
+            {onNavigateToRepositories && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onNavigateToRepositories}
+                className="h-8 text-xs font-medium gap-1.5"
+              >
+                <FolderGit2 className="h-3.5 w-3.5" />
+                Repository Ingestion
+              </Button>
+            )}
+          </div>
         </div>
       )}
     </div>

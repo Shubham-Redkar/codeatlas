@@ -36,7 +36,10 @@ import {
 
 import { getFileDependencies, getRepositoryFiles } from "@/lib/api";
 import { ApiClientError } from "@/lib/api/client";
-import { computeDropdownPosition } from "@/lib/dropdown-position";
+import {
+  computeDropdownPosition,
+  type DropdownPositionResult,
+} from "@/lib/dropdown-position";
 import {
   getMiniMapNodeColor,
   getMiniMapThemeColors,
@@ -72,6 +75,9 @@ export interface DependencyGraphProps {
 }
 
 const emptySubscribe = () => () => {};
+const useIsomorphicLayoutEffect =
+  typeof window !== "undefined" ? React.useLayoutEffect : React.useEffect;
+
 function useIsMounted() {
   return React.useSyncExternalStore(
     emptySubscribe,
@@ -119,19 +125,8 @@ export function DependencyGraph({
   const searchInputRef = React.useRef<HTMLInputElement | null>(null);
   const itemRefs = React.useRef<(HTMLButtonElement | null)[]>([]);
 
-  const [dropdownPosition, setDropdownPosition] = React.useState<{
-    top: number;
-    left: number;
-    width: number;
-    maxHeight: number;
-    placement: "bottom" | "top";
-  }>({
-    top: 0,
-    left: 0,
-    width: 380,
-    maxHeight: 320,
-    placement: "bottom",
-  });
+  const [dropdownPosition, setDropdownPosition] =
+    React.useState<DropdownPositionResult | null>(null);
 
   const [fileIdInput, setFileIdInput] = React.useState("");
   const [includeTransitive, setIncludeTransitive] = React.useState(false);
@@ -145,19 +140,38 @@ export function DependencyGraph({
   const [selectedNodeData, setSelectedNodeData] =
     React.useState<GraphNodeData | null>(null);
 
-  const updateDropdownPosition = React.useCallback(() => {
-    if (!triggerButtonRef.current) return;
+  const calculatePosition = React.useCallback((): DropdownPositionResult | null => {
+    if (!triggerButtonRef.current) return null;
     const rect = triggerButtonRef.current.getBoundingClientRect();
-    const position = computeDropdownPosition({
+    return computeDropdownPosition({
       triggerRect: rect,
       viewportWidth: window.innerWidth,
       viewportHeight: window.innerHeight,
     });
-    setDropdownPosition(position);
   }, []);
 
-  // Recalculate dropdown position on open, window resize, or scroll
-  React.useEffect(() => {
+  const updateDropdownPosition = React.useCallback(() => {
+    const pos = calculatePosition();
+    if (pos) {
+      setDropdownPosition(pos);
+    }
+  }, [calculatePosition]);
+
+  const handleToggleDropdown = React.useCallback(() => {
+    if (isDropdownOpen) {
+      setIsDropdownOpen(false);
+      return;
+    }
+    const pos = calculatePosition();
+    if (pos) {
+      setDropdownPosition(pos);
+    }
+    setHighlightedIndex(0);
+    setIsDropdownOpen(true);
+  }, [isDropdownOpen, calculatePosition]);
+
+  // Recalculate dropdown position on window resize or scroll prior to paint
+  useIsomorphicLayoutEffect(() => {
     if (!isDropdownOpen) return;
     updateDropdownPosition();
 
@@ -197,7 +211,8 @@ export function DependencyGraph({
   React.useEffect(() => {
     if (!isDropdownOpen) return;
     const handleOutsideClick = (event: MouseEvent) => {
-      const target = event.target as Element;
+      const target = event.target as Element | null;
+      if (!target) return;
       if (
         triggerButtonRef.current?.contains(target) ||
         popoverRef.current?.contains(target)
@@ -206,8 +221,15 @@ export function DependencyGraph({
       }
       setIsDropdownOpen(false);
     };
-    document.addEventListener("mousedown", handleOutsideClick);
-    return () => document.removeEventListener("mousedown", handleOutsideClick);
+
+    // Small delay ensures opening click event does not trigger immediate dismissal
+    const timer = setTimeout(() => {
+      document.addEventListener("mousedown", handleOutsideClick);
+    }, 10);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("mousedown", handleOutsideClick);
+    };
   }, [isDropdownOpen]);
 
   // Fetch repository files when activeRepository changes
@@ -605,11 +627,11 @@ export function DependencyGraph({
                     type="button"
                     id="file-select-btn"
                     ref={triggerButtonRef}
-                    onClick={() => setIsDropdownOpen((prev) => !prev)}
+                    onClick={handleToggleDropdown}
                     onKeyDown={(e) => {
                       if (e.key === "ArrowDown" || e.key === "Enter" || e.key === " ") {
                         e.preventDefault();
-                        setIsDropdownOpen(true);
+                        handleToggleDropdown();
                       }
                     }}
                     aria-haspopup="listbox"
@@ -638,6 +660,7 @@ export function DependencyGraph({
                   {/* Dropdown Popover Rendered via Portal */}
                   {mounted &&
                     isDropdownOpen &&
+                    dropdownPosition &&
                     createPortal(
                       <div
                         ref={popoverRef}
@@ -651,7 +674,7 @@ export function DependencyGraph({
                           maxHeight: `${dropdownPosition.maxHeight}px`,
                           zIndex: 9999,
                         }}
-                        className="rounded-lg border border-border bg-card text-card-foreground shadow-2xl flex flex-col overflow-hidden animate-in fade-in-0 zoom-in-95 duration-100"
+                        className="rounded-lg border border-border bg-card text-card-foreground shadow-2xl flex flex-col overflow-hidden"
                         onKeyDown={handleDropdownKeyDown}
                       >
                         {/* Pinned Search Input Header */}
@@ -967,7 +990,7 @@ export function DependencyGraph({
                   type="button"
                   variant="outline"
                   size="sm"
-                  onClick={() => setIsDropdownOpen(true)}
+                  onClick={handleToggleDropdown}
                   className="mt-1 text-xs font-medium gap-1.5"
                 >
                   <FileCode2 className="h-3.5 w-3.5 text-primary" />
