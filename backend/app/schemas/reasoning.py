@@ -1,5 +1,7 @@
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from ..services.citation_validation import CitationStatus
+
 
 class CodeQueryRequest(BaseModel):
     """Request schema for querying repository code using reasoning."""
@@ -118,6 +120,46 @@ class RetrievedSourceResponse(BaseModel):
     )
 
 
+class ValidatedCitationResponse(BaseModel):
+    """Response schema representing an extracted and validated code citation."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+        str_strip_whitespace=True,
+    )
+
+    raw_text: str = Field(
+        description="The exact citation text as extracted from the generated answer.",
+        examples=["`src/auth/service.py:10-25`"],
+    )
+    file_path: str = Field(
+        description="Repository-relative file path referenced in the citation.",
+        examples=["src/auth/service.py"],
+    )
+    start_line: int | None = Field(
+        default=None,
+        description="Start line number referenced in the citation (1-indexed).",
+        examples=[10],
+    )
+    end_line: int | None = Field(
+        default=None,
+        description="End line number referenced in the citation (1-indexed).",
+        examples=[25],
+    )
+    status: CitationStatus = Field(
+        description="Deterministic verification status against retrieved code context.",
+        examples=[CitationStatus.VERIFIED],
+    )
+    matched_source_path: str | None = Field(
+        default=None,
+        description=(
+            "Repository-relative path of the matching retrieved source chunk, "
+            "if verified or out of bounds."
+        ),
+        examples=["src/auth/service.py"],
+    )
+
+
 class CodeQueryResponse(BaseModel):
     """Response schema for a code reasoning query."""
 
@@ -133,4 +175,8 @@ class CodeQueryResponse(BaseModel):
     sources: list[RetrievedSourceResponse] = Field(
         default_factory=list,
         description="Retrieved code sources supplied as context to the model.",
+    )
+    citations: list[ValidatedCitationResponse] = Field(
+        default_factory=list,
+        description="Validated file and line citations extracted from the generated answer.",
     )

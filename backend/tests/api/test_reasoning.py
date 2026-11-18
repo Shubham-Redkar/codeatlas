@@ -17,6 +17,7 @@ from app.core.exceptions import (
     LLMTimeoutError,
 )
 from app.main import app as fastapi_app
+from app.services.citation_validation import CitationStatus, ValidatedCitation
 from app.services.reasoning import ReasoningResponse, RetrievedSource
 
 
@@ -43,6 +44,24 @@ def make_retrieved_source(
         vector_distance=0.15,
         graph_depth=1,
         graph_direction="both",
+    )
+
+
+def make_citation(
+    raw_text: str = "`src/auth/service.py:10-25`",
+    file_path: str = "src/auth/service.py",
+    start_line: int | None = 10,
+    end_line: int | None = 25,
+    status: CitationStatus = CitationStatus.VERIFIED,
+    matched_source_path: str | None = "src/auth/service.py",
+) -> ValidatedCitation:
+    return ValidatedCitation(
+        raw_text=raw_text,
+        file_path=file_path,
+        start_line=start_line,
+        end_line=end_line,
+        status=status,
+        matched_source_path=matched_source_path,
     )
 
 
@@ -100,6 +119,7 @@ async def test_query_repository_success_returns_200(
     data = response.json()
     assert data["answer"] == "Authentication is handled by AuthService."
     assert len(data["sources"]) == 1
+    assert data["citations"] == []
 
     source_data = data["sources"][0]
     assert source_data["file_path"] == "src/auth/service.py"
@@ -193,6 +213,179 @@ async def test_query_repository_empty_sources_handled(
     data = response.json()
     assert "No relevant code" in data["answer"]
     assert data["sources"] == []
+    assert data["citations"] == []
+
+
+@pytest.mark.asyncio
+async def test_query_repository_populated_citations_and_enum_serialization(
+    api_client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo_id = uuid4()
+    mock_source = make_retrieved_source()
+    mock_citation = make_citation(
+        raw_text="`src/auth/service.py:10-25`",
+        file_path="src/auth/service.py",
+        start_line=10,
+        end_line=25,
+        status=CitationStatus.VERIFIED,
+        matched_source_path="src/auth/service.py",
+    )
+    mock_response = ReasoningResponse(
+        answer="Login is at `src/auth/service.py:10-25`.",
+        sources=[mock_source],
+        citations=[mock_citation],
+    )
+    mock_answer = AsyncMock(return_value=mock_response)
+    monkeypatch.setattr(repositories, "answer_code_question", mock_answer)
+
+    response = await api_client.post(
+        f"/api/v1/repositories/{repo_id}/query",
+        json={"query": "Where is login?"},
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["answer"] == "Login is at `src/auth/service.py:10-25`."
+    assert len(data["sources"]) == 1
+    assert len(data["citations"]) == 1
+
+    cit_data = data["citations"][0]
+    assert cit_data["raw_text"] == "`src/auth/service.py:10-25`"
+    assert cit_data["file_path"] == "src/auth/service.py"
+    assert cit_data["start_line"] == 10
+    assert cit_data["end_line"] == 25
+    assert cit_data["status"] == "verified"
+    assert cit_data["matched_source_path"] == "src/auth/service.py"
+
+
+@pytest.mark.asyncio
+async def test_query_repository_mixed_statuses_and_nullable_fields(
+    api_client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo_id = uuid4()
+    c_verified = make_citation(
+        raw_text="`src/a.py:1-10`",
+        file_path="src/a.py",
+        start_line=1,
+        end_line=10,
+        status=CitationStatus.VERIFIED,
+        matched_source_path="src/a.py",
+    )
+    c_out_of_bounds = make_citation(
+        raw_text="`src/a.py:80-90`",
+        file_path="src/a.py",
+        start_line=80,
+        end_line=90,
+        status=CitationStatus.OUT_OF_BOUNDS,
+        matched_source_path="src/a.py",
+    )
+    c_unretrieved = make_citation(
+        raw_text="`src/missing.py:5`",
+        file_path="src/missing.py",
+        start_line=5,
+        end_line=5,
+        status=CitationStatus.UNRETRIEVED_FILE,
+        matched_source_path=None,
+    )
+    c_malformed = make_citation(
+        raw_text="`src/a.py:50-20`",
+        file_path="src/a.py",
+        start_line=50,
+        end_line=20,
+        status=CitationStatus.MALFORMED,
+        matched_source_path=None,
+    )
+
+    mock_response = ReasoningResponse(
+        answer="Multi status answer.",
+        sources=[],
+        citations=[c_verified, c_out_of_bounds, c_unretrieved, c_malformed],
+    )
+    mock_answer = AsyncMock(return_value=mock_response)
+    monkeypatch.setattr(repositories, "answer_code_question", mock_answer)
+
+    response = await api_client.post(
+        f"/api/v1/repositories/{repo_id}/query",
+        json={"query": "Check citations"},
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    citations = data["citations"]
+    assert len(citations) == 4
+
+    assert citations[0]["status"] == "verified"
+    assert citations[0]["matched_source_path"] == "src/a.py"
+
+    assert citations[1]["status"] == "out_of_bounds"
+    assert citations[1]["matched_source_path"] == "src/a.py"
+
+    assert citations[2]["status"] == "unretrieved_file"
+    assert citations[2]["matched_source_path"] is None
+
+    assert citations[3]["status"] == "malformed"
+    assert citations[3]["matched_source_path"] is None
+
+
+@pytest.mark.asyncio
+async def test_query_repository_citation_order_preservation(
+    api_client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo_id = uuid4()
+    c1 = make_citation(raw_text="`src/first.py:1`", file_path="src/first.py")
+    c2 = make_citation(raw_text="`src/second.py:2`", file_path="src/second.py")
+    c3 = make_citation(raw_text="`src/third.py:3`", file_path="src/third.py")
+
+    mock_response = ReasoningResponse(
+        answer="Ordered citations.",
+        sources=[],
+        citations=[c1, c2, c3],
+    )
+    mock_answer = AsyncMock(return_value=mock_response)
+    monkeypatch.setattr(repositories, "answer_code_question", mock_answer)
+
+    response = await api_client.post(
+        f"/api/v1/repositories/{repo_id}/query",
+        json={"query": "Check order"},
+    )
+
+    assert response.status_code == 200
+    citations = response.json()["citations"]
+    assert len(citations) == 3
+    assert [c["raw_text"] for c in citations] == [
+        "`src/first.py:1`",
+        "`src/second.py:2`",
+        "`src/third.py:3`",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_query_repository_empty_citations_serializes_as_empty_array(
+    api_client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo_id = uuid4()
+    mock_response = ReasoningResponse(
+        answer="Answer without citations.",
+        sources=[],
+        citations=[],
+    )
+    mock_answer = AsyncMock(return_value=mock_response)
+    monkeypatch.setattr(repositories, "answer_code_question", mock_answer)
+
+    response = await api_client.post(
+        f"/api/v1/repositories/{repo_id}/query",
+        json={"query": "No citations"},
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert "citations" in data
+    assert data["citations"] == []
+    assert isinstance(data["citations"], list)
 
 
 # ============================================================================

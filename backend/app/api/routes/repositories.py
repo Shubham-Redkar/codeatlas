@@ -7,6 +7,7 @@ from ...schemas.reasoning import (
     CodeQueryRequest,
     CodeQueryResponse,
     RetrievedSourceResponse,
+    ValidatedCitationResponse,
 )
 from ...schemas.repositories import (
     RepositoryCreateRequest,
@@ -85,5 +86,16 @@ async def query_repository(
                 graph_direction=s.graph_direction,
             )
             for s in response.sources
+        ],
+        citations=[
+            ValidatedCitationResponse(
+                raw_text=c.raw_text,
+                file_path=c.file_path,
+                start_line=c.start_line,
+                end_line=c.end_line,
+                status=c.status,
+                matched_source_path=c.matched_source_path,
+            )
+            for c in response.citations
         ],
     )

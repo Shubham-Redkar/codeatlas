@@ -1,5 +1,10 @@
 from .dependency_graph import FileDependencyResponse
-from .reasoning import CodeQueryRequest, CodeQueryResponse, RetrievedSourceResponse
+from .reasoning import (
+    CodeQueryRequest,
+    CodeQueryResponse,
+    RetrievedSourceResponse,
+    ValidatedCitationResponse,
+)
 from .repositories import RepositoryCreateRequest, RepositoryResponse
 
 __all__ = [
@@ -9,4 +14,5 @@ __all__ = [
     "RepositoryCreateRequest",
     "RepositoryResponse",
     "RetrievedSourceResponse",
+    "ValidatedCitationResponse",
 ]
