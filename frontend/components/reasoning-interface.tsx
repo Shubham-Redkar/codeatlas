@@ -477,25 +477,25 @@ export function ReasoningInterface({
 
                           {/* Citation Status Badge */}
                           {citation.status === "verified" && (
-                            <Badge variant="outline" className="border-emerald-500/40 text-emerald-500 gap-1 text-[10px]">
+                            <Badge variant="outline" className="border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 gap-1 text-[10px]">
                               <CheckCircle2 className="h-3 w-3" />
                               Verified
                             </Badge>
                           )}
                           {citation.status === "out_of_bounds" && (
-                            <Badge variant="outline" className="border-amber-500/40 text-amber-500 gap-1 text-[10px]">
+                            <Badge variant="outline" className="border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400 gap-1 text-[10px]">
                               <AlertCircle className="h-3 w-3" />
                               Out of Bounds
                             </Badge>
                           )}
                           {citation.status === "unretrieved_file" && (
-                            <Badge variant="outline" className="border-rose-500/40 text-rose-500 gap-1 text-[10px]">
+                            <Badge variant="outline" className="border-rose-500/40 bg-rose-500/10 text-rose-600 dark:text-rose-400 gap-1 text-[10px]">
                               <FileX className="h-3 w-3" />
                               Unretrieved File
                             </Badge>
                           )}
                           {citation.status === "malformed" && (
-                            <Badge variant="outline" className="border-slate-500/40 text-slate-400 gap-1 text-[10px]">
+                            <Badge variant="outline" className="border-slate-500/40 bg-slate-500/10 text-slate-600 dark:text-slate-400 gap-1 text-[10px]">
                               <AlertTriangle className="h-3 w-3" />
                               Malformed
                             </Badge>

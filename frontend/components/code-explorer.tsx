@@ -143,7 +143,6 @@ export function CodeExplorer({
           value=""
           readOnly={true}
           height="460px"
-          theme="vs-dark"
           placeholderMessage="No source file selected. Complete source file streaming is not yet exposed by the backend API. The editor is initialized in read-only mode for upcoming file viewer integration."
         />
       </div>

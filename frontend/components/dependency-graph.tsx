@@ -37,6 +37,7 @@ import type { FileDependencyResponse, RepositoryResponse } from "@/lib/types";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useTheme } from "./theme-provider";
 import {
   Card,
   CardContent,
@@ -57,6 +58,9 @@ export function DependencyGraph({
   onNavigateToRepositories,
   onNavigateToReasoning,
 }: DependencyGraphProps) {
+  const { theme } = useTheme();
+  const isDark = theme === "dark";
+
   const [fileIdInput, setFileIdInput] = React.useState("");
   const [includeTransitive, setIncludeTransitive] = React.useState(false);
 
@@ -68,7 +72,7 @@ export function DependencyGraph({
   const [selectedNodeData, setSelectedNodeData] =
     React.useState<GraphNodeData | null>(null);
 
-  // Derive React Flow nodes and edges purely from activeFileDetails and includeTransitive
+  // Derive React Flow nodes and edges purely from activeFileDetails, includeTransitive, and theme
   const { nodes, edges } = React.useMemo(() => {
     if (!activeFileDetails) {
       return { nodes: [], edges: [] };
@@ -83,12 +87,17 @@ export function DependencyGraph({
 
       let nodeBg = "bg-card border-border text-foreground";
       if (isFocal) {
-        nodeBg =
-          "bg-primary/10 border-primary text-foreground ring-2 ring-primary/40 font-semibold";
+        nodeBg = isDark
+          ? "bg-primary/20 border-primary text-foreground ring-2 ring-primary/40 font-semibold"
+          : "bg-blue-50 border-primary text-foreground ring-2 ring-primary/30 font-semibold shadow-sm";
       } else if (isDep) {
-        nodeBg = "bg-blue-500/10 border-blue-500/40 text-foreground";
+        nodeBg = isDark
+          ? "bg-sky-500/10 border-sky-500/40 text-foreground"
+          : "bg-sky-50/90 border-sky-300 text-foreground shadow-sm";
       } else {
-        nodeBg = "bg-purple-500/10 border-purple-500/40 text-foreground";
+        nodeBg = isDark
+          ? "bg-purple-500/10 border-purple-500/40 text-foreground"
+          : "bg-purple-50/90 border-purple-300 text-foreground shadow-sm";
       }
 
       return {
@@ -111,6 +120,9 @@ export function DependencyGraph({
       };
     });
 
+    const edgeStroke = isDark ? "#64748b" : "#94a3b8";
+    const labelFill = isDark ? "#94a3b8" : "#475569";
+
     const formattedEdges: Edge[] = mappedEdges.map((e) => ({
       id: e.id,
       source: e.source,
@@ -118,23 +130,23 @@ export function DependencyGraph({
       label: e.label,
       animated: e.animated,
       style: {
-        stroke: "oklch(0.556 0 0)",
+        stroke: edgeStroke,
         strokeWidth: 1.5,
         ...e.style,
       },
       markerEnd: {
         type: MarkerType.ArrowClosed,
-        color: "oklch(0.556 0 0)",
+        color: edgeStroke,
       },
       labelStyle: {
-        fill: "oklch(0.708 0 0)",
+        fill: labelFill,
         fontSize: 10,
         fontFamily: "monospace",
       },
     }));
 
     return { nodes: formattedNodes, edges: formattedEdges };
-  }, [activeFileDetails, includeTransitive]);
+  }, [activeFileDetails, includeTransitive, isDark]);
 
   const handleFetchFileDependencies = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -339,25 +351,35 @@ export function DependencyGraph({
       {/* Main React Flow Graph Canvas */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
         {/* React Flow Viewport Container */}
-        <div className="lg:col-span-9 relative h-[540px] w-full rounded-lg border border-border bg-[#121212] overflow-hidden shadow-sm">
+        <div
+          className={`lg:col-span-9 relative h-[540px] w-full rounded-lg border border-border overflow-hidden shadow-sm transition-colors ${
+            isDark ? "bg-[#0f172a]" : "bg-[#f8fafc]"
+          }`}
+        >
           {activeFileDetails ? (
             <ReactFlow
               nodes={nodes}
               edges={edges}
               onNodeClick={handleNodeClick}
               fitView
-              className="dark bg-[#121212]"
+              className={isDark ? "dark" : ""}
             >
-              <Background variant={BackgroundVariant.Dots} gap={16} size={1} color="#333333" />
-              <Controls className="bg-card border-border text-foreground" />
+              <Background
+                variant={BackgroundVariant.Dots}
+                gap={16}
+                size={1}
+                color={isDark ? "#334155" : "#cbd5e1"}
+              />
+              <Controls className="bg-card border-border text-foreground shadow-sm" />
               <MiniMap
-                className="bg-card border border-border rounded-md overflow-hidden"
+                className="bg-card border border-border rounded-md overflow-hidden shadow-sm"
                 nodeColor={(node) => {
                   const role = (node.data as { raw?: GraphNodeData })?.raw?.role;
-                  if (role === "focal") return "oklch(0.205 0 0)";
-                  if (role === "dependency") return "#3b82f6";
-                  return "#a855f7";
+                  if (role === "focal") return isDark ? "#3b82f6" : "#2563eb";
+                  if (role === "dependency") return isDark ? "#38bdf8" : "#0284c7";
+                  return isDark ? "#c084fc" : "#9333ea";
                 }}
+                maskColor={isDark ? "rgba(15, 23, 42, 0.7)" : "rgba(248, 250, 252, 0.7)"}
               />
             </ReactFlow>
           ) : (

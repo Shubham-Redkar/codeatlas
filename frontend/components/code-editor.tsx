@@ -4,6 +4,8 @@ import * as React from "react";
 import dynamic from "next/dynamic";
 import { Code2, Loader2 } from "lucide-react";
 
+import { useTheme } from "./theme-provider";
+
 // Loading placeholder while Monaco's client-side bundle loads
 function EditorLoadingSkeleton() {
   return (
@@ -25,7 +27,7 @@ export interface CodeEditorProps {
   language?: string;
   readOnly?: boolean;
   height?: string | number;
-  theme?: "vs-dark" | "light";
+  theme?: "vs-dark" | "vs" | "light";
   placeholderMessage?: string;
   className?: string;
 }
@@ -35,11 +37,18 @@ export function CodeEditor({
   language = "plaintext",
   readOnly = true,
   height = "420px",
-  theme = "vs-dark",
+  theme,
   placeholderMessage,
   className = "",
 }: CodeEditorProps) {
+  const { theme: appTheme } = useTheme();
   const [isEditorReady, setIsEditorReady] = React.useState(false);
+
+  // Synchronize Monaco theme with the workspace theme ("vs-dark" vs "vs") unless explicitly overridden
+  const effectiveTheme =
+    theme || (appTheme === "dark" ? "vs-dark" : "vs");
+
+  const isDarkTheme = effectiveTheme === "vs-dark";
 
   const editorOptions = React.useMemo(
     () => ({
@@ -66,13 +75,15 @@ export function CodeEditor({
 
   return (
     <div
-      className={`relative w-full overflow-hidden rounded-lg border border-border bg-[#1e1e1e] shadow-sm ${className}`}
+      className={`relative w-full overflow-hidden rounded-lg border border-border transition-colors shadow-sm ${
+        isDarkTheme ? "bg-[#1e1e1e]" : "bg-[#fffffe]"
+      } ${className}`}
     >
       <div style={{ height }}>
         <MonacoEditor
           height="100%"
           language={language}
-          theme={theme}
+          theme={effectiveTheme}
           value={value}
           options={editorOptions}
           onMount={() => setIsEditorReady(true)}
@@ -81,8 +92,12 @@ export function CodeEditor({
 
       {/* Non-intrusive empty-state placeholder overlay when no code content is available */}
       {showPlaceholder && isEditorReady && (
-        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 bg-[#1e1e1e]/85 p-6 text-center backdrop-blur-[1px]">
-          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-muted/40 text-muted-foreground">
+        <div
+          className={`pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 p-6 text-center backdrop-blur-[1px] transition-colors ${
+            isDarkTheme ? "bg-[#1e1e1e]/85" : "bg-[#ffffff]/85"
+          }`}
+        >
+          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground">
             <Code2 className="h-5 w-5" />
           </div>
           <p className="max-w-md text-xs font-medium text-muted-foreground leading-relaxed">

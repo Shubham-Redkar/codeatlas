@@ -11,6 +11,7 @@ import {
 
 import type { RepositoryResponse } from "@/lib/types";
 import { Badge } from "@/components/ui/badge";
+import { ThemeToggle } from "./theme-toggle";
 import { RepositoryIngestionForm } from "./repository-ingestion-form";
 import { ReasoningInterface } from "./reasoning-interface";
 import { CodeExplorer } from "./code-explorer";
@@ -111,13 +112,14 @@ export function WorkspaceShell() {
           )}
         </div>
 
-        {/* Backend Connectivity Status */}
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1.5 rounded-full border border-border px-2.5 py-1 text-xs text-muted-foreground">
+        {/* Actions & Status */}
+        <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-1.5 rounded-full border border-border bg-muted/30 px-2.5 py-1 text-xs text-muted-foreground">
             <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
             <span className="hidden md:inline font-mono text-[11px]">/api/backend</span>
             <span className="md:hidden text-[11px]">Online</span>
           </div>
+          <ThemeToggle />
         </div>
       </header>
 
