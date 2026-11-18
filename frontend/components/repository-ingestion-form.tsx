@@ -385,13 +385,13 @@ export function RepositoryIngestionForm({
                     id="repository-branch"
                     name="branch"
                     type="text"
-                    placeholder="main (leave blank for repository default)"
+                    placeholder="e.g. main, master, develop"
                     value={branch}
                     onChange={handleBranchChange}
                     disabled={isSubmitting}
                     aria-invalid={!!branchError}
                     aria-describedby={
-                      branchError ? "repo-branch-error" : undefined
+                      branchError ? "repo-branch-error" : "repo-branch-hint"
                     }
                     className={`h-11 text-sm md:text-base px-3.5 ${
                       branchError
@@ -399,7 +399,7 @@ export function RepositoryIngestionForm({
                         : ""
                     }`}
                   />
-                  {branchError && (
+                  {branchError ? (
                     <p
                       id="repo-branch-error"
                       className="text-xs text-destructive flex items-center gap-1.5"
@@ -407,6 +407,10 @@ export function RepositoryIngestionForm({
                     >
                       <AlertCircle className="h-3.5 w-3.5" />
                       {branchError}
+                    </p>
+                  ) : (
+                    <p id="repo-branch-hint" className="text-xs text-muted-foreground">
+                      Leave blank to use the repository&apos;s default branch.
                     </p>
                   )}
                 </div>

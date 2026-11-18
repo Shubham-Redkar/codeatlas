@@ -98,6 +98,30 @@ describe("Repository Ingestion Workflow", () => {
     assert.strictEqual(controller.apiError, null);
   });
 
+  it("submits undefined branch when branch field is empty or left blank", async () => {
+    let capturedReq: RepositoryCreateRequest | undefined;
+    const mockRepo: RepositoryResponse = {
+      id: "repo-uuid-default",
+      name: "default-repo",
+      url: "https://github.com/owner/default-repo",
+      branch: "main",
+      file_count: 12,
+    };
+
+    const controller = new IngestionController(async (req) => {
+      capturedReq = req;
+      return mockRepo;
+    });
+
+    const success = await controller.submit("https://github.com/owner/default-repo", "");
+    assert.strictEqual(success, true);
+    assert.strictEqual((capturedReq as RepositoryCreateRequest | undefined)?.branch, undefined);
+
+    // Whitespace also submits undefined
+    await controller.submit("https://github.com/owner/default-repo", "   ");
+    assert.strictEqual((capturedReq as RepositoryCreateRequest | undefined)?.branch, undefined);
+  });
+
   it("blocks duplicate submissions while an ingestion request is in flight", async () => {
     let callCount = 0;
     let resolveFirstCall: (value: RepositoryResponse) => void;
