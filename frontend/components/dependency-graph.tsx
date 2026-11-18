@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { createPortal } from "react-dom";
 import {
   ReactFlow,
   Controls,
@@ -19,7 +20,6 @@ import {
   Check,
   ChevronDown,
   FileCode2,
-  FileText,
   FolderGit2,
   GitBranch,
   GitFork,
@@ -33,6 +33,7 @@ import {
 
 import { getFileDependencies, getRepositoryFiles } from "@/lib/api";
 import { ApiClientError } from "@/lib/api/client";
+import { computeDropdownPosition } from "@/lib/dropdown-position";
 import {
   mapFileDependenciesToGraph,
   type GraphNodeData,
@@ -61,6 +62,15 @@ export interface DependencyGraphProps {
   onNavigateToReasoning: () => void;
 }
 
+const emptySubscribe = () => () => {};
+function useIsMounted() {
+  return React.useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false
+  );
+}
+
 export function DependencyGraph({
   activeRepository,
   onNavigateToRepositories,
@@ -68,6 +78,7 @@ export function DependencyGraph({
 }: DependencyGraphProps) {
   const { theme } = useTheme();
   const isDark = theme === "dark";
+  const mounted = useIsMounted();
 
   const [repositoryFiles, setRepositoryFiles] = React.useState<RepositoryFileItem[]>([]);
   const [isLoadingFiles, setIsLoadingFiles] = React.useState(false);
@@ -76,7 +87,26 @@ export function DependencyGraph({
   const [selectedFile, setSelectedFile] = React.useState<RepositoryFileItem | null>(null);
   const [fileSearchQuery, setFileSearchQuery] = React.useState("");
   const [isDropdownOpen, setIsDropdownOpen] = React.useState(false);
-  const dropdownRef = React.useRef<HTMLDivElement>(null);
+  const [highlightedIndex, setHighlightedIndex] = React.useState(0);
+
+  const triggerButtonRef = React.useRef<HTMLButtonElement | null>(null);
+  const popoverRef = React.useRef<HTMLDivElement | null>(null);
+  const searchInputRef = React.useRef<HTMLInputElement | null>(null);
+  const itemRefs = React.useRef<(HTMLButtonElement | null)[]>([]);
+
+  const [dropdownPosition, setDropdownPosition] = React.useState<{
+    top: number;
+    left: number;
+    width: number;
+    maxHeight: number;
+    placement: "bottom" | "top";
+  }>({
+    top: 0,
+    left: 0,
+    width: 380,
+    maxHeight: 320,
+    placement: "bottom",
+  });
 
   const [fileIdInput, setFileIdInput] = React.useState("");
   const [includeTransitive, setIncludeTransitive] = React.useState(false);
@@ -90,34 +120,95 @@ export function DependencyGraph({
   const [selectedNodeData, setSelectedNodeData] =
     React.useState<GraphNodeData | null>(null);
 
+  const updateDropdownPosition = React.useCallback(() => {
+    if (!triggerButtonRef.current) return;
+    const rect = triggerButtonRef.current.getBoundingClientRect();
+    const position = computeDropdownPosition({
+      triggerRect: rect,
+      viewportWidth: window.innerWidth,
+      viewportHeight: window.innerHeight,
+    });
+    setDropdownPosition(position);
+  }, []);
+
+  // Recalculate dropdown position on open, window resize, or scroll
+  React.useEffect(() => {
+    if (!isDropdownOpen) return;
+    updateDropdownPosition();
+
+    const handleWindowChange = () => {
+      updateDropdownPosition();
+    };
+
+    window.addEventListener("resize", handleWindowChange);
+    window.addEventListener("scroll", handleWindowChange, true);
+    return () => {
+      window.removeEventListener("resize", handleWindowChange);
+      window.removeEventListener("scroll", handleWindowChange, true);
+    };
+  }, [isDropdownOpen, updateDropdownPosition]);
+
+  // Focus search input when dropdown opens
+  React.useEffect(() => {
+    if (isDropdownOpen) {
+      const timer = setTimeout(() => {
+        setHighlightedIndex(0);
+        searchInputRef.current?.focus();
+      }, 30);
+      return () => clearTimeout(timer);
+    }
+  }, [isDropdownOpen]);
+
+  // Scroll highlighted item into view
+  React.useEffect(() => {
+    if (isDropdownOpen && itemRefs.current[highlightedIndex]) {
+      itemRefs.current[highlightedIndex]?.scrollIntoView({
+        block: "nearest",
+      });
+    }
+  }, [highlightedIndex, isDropdownOpen]);
+
   // Close file selector dropdown when clicking outside
   React.useEffect(() => {
+    if (!isDropdownOpen) return;
     const handleOutsideClick = (event: MouseEvent) => {
+      const target = event.target as Element;
       if (
-        dropdownRef.current &&
-        !dropdownRef.current.contains(event.target as Element)
+        triggerButtonRef.current?.contains(target) ||
+        popoverRef.current?.contains(target)
       ) {
-        setIsDropdownOpen(false);
+        return;
       }
+      setIsDropdownOpen(false);
     };
     document.addEventListener("mousedown", handleOutsideClick);
     return () => document.removeEventListener("mousedown", handleOutsideClick);
-  }, []);
+  }, [isDropdownOpen]);
 
   // Fetch repository files when activeRepository changes
   React.useEffect(() => {
-    if (!activeRepository?.id) {
-      setRepositoryFiles([]);
-      setSelectedFile(null);
-      setActiveFileDetails(null);
-      return;
+    let isSubscribed = true;
+    const repoId = activeRepository?.id;
+
+    if (!repoId) {
+      queueMicrotask(() => {
+        if (!isSubscribed) return;
+        setRepositoryFiles([]);
+        setSelectedFile(null);
+        setActiveFileDetails(null);
+      });
+      return () => {
+        isSubscribed = false;
+      };
     }
 
-    let isSubscribed = true;
-    setIsLoadingFiles(true);
-    setFilesLoadError(null);
+    queueMicrotask(() => {
+      if (!isSubscribed) return;
+      setIsLoadingFiles(true);
+      setFilesLoadError(null);
+    });
 
-    getRepositoryFiles(activeRepository.id)
+    getRepositoryFiles(repoId)
       .then((data) => {
         if (!isSubscribed) return;
         setRepositoryFiles(data);
@@ -285,7 +376,53 @@ export function DependencyGraph({
     setFileIdInput(file.id);
     setIsDropdownOpen(false);
     setFileSearchQuery("");
+    setHighlightedIndex(0);
     handleFetchFileDependencies(undefined, file.id);
+  };
+
+  const handleDropdownKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      setIsDropdownOpen(false);
+      triggerButtonRef.current?.focus();
+      return;
+    }
+
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (filteredFiles.length === 0) return;
+      setHighlightedIndex((prev) => (prev + 1) % filteredFiles.length);
+      return;
+    }
+
+    if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (filteredFiles.length === 0) return;
+      setHighlightedIndex(
+        (prev) => (prev - 1 + filteredFiles.length) % filteredFiles.length
+      );
+      return;
+    }
+
+    if (e.key === "Enter") {
+      e.preventDefault();
+      if (filteredFiles.length > 0 && filteredFiles[highlightedIndex]) {
+        handleSelectFile(filteredFiles[highlightedIndex]);
+      }
+      return;
+    }
+
+    if (e.key === "Home" && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      setHighlightedIndex(0);
+      return;
+    }
+
+    if (e.key === "End" && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      setHighlightedIndex(filteredFiles.length - 1);
+      return;
+    }
   };
 
   const handleNodeClick: NodeMouseHandler = (_, node) => {
@@ -420,7 +557,7 @@ export function DependencyGraph({
       </div>
 
       {/* File Dependency Inspection Bar */}
-      <Card className="shadow-card hover:shadow-hover hover:border-border/80 transition-all duration-200">
+      <Card className="overflow-visible shadow-card hover:shadow-hover hover:border-border/80 transition-all duration-200">
         <CardContent className="pt-4 pb-4 space-y-3.5">
           <form
             onSubmit={(e) => handleFetchFileDependencies(e)}
@@ -438,11 +575,20 @@ export function DependencyGraph({
                 </label>
 
                 {/* Dropdown Container */}
-                <div className="relative flex-1 sm:max-w-md" ref={dropdownRef}>
+                <div className="relative flex-1 sm:max-w-md">
                   <button
                     type="button"
                     id="file-select-btn"
+                    ref={triggerButtonRef}
                     onClick={() => setIsDropdownOpen((prev) => !prev)}
+                    onKeyDown={(e) => {
+                      if (e.key === "ArrowDown" || e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setIsDropdownOpen(true);
+                      }
+                    }}
+                    aria-haspopup="listbox"
+                    aria-expanded={isDropdownOpen}
                     disabled={isLoadingFiles || repositoryFiles.length === 0}
                     className="w-full flex items-center justify-between rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground shadow-2xs hover:bg-muted/30 focus:outline-none focus:ring-1 focus:ring-ring disabled:opacity-50"
                   >
@@ -457,65 +603,140 @@ export function DependencyGraph({
                         "No indexed files available"
                       )}
                     </span>
-                    <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground ml-2" />
+                    <ChevronDown
+                      className={`h-4 w-4 shrink-0 text-muted-foreground ml-2 transition-transform duration-150 ${
+                        isDropdownOpen ? "rotate-180" : ""
+                      }`}
+                    />
                   </button>
 
-                  {/* Dropdown Popover */}
-                  {isDropdownOpen && (
-                    <div className="absolute top-full left-0 mt-1 w-full rounded-md border border-border bg-card shadow-lg z-50 p-2 space-y-2 max-h-72 flex flex-col">
-                      <div className="relative">
-                        <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-2.5" />
-                        <Input
-                          placeholder="Filter files (e.g. auth, alert, .py)..."
-                          value={fileSearchQuery}
-                          onChange={(e) => setFileSearchQuery(e.target.value)}
-                          className="h-8 pl-8 text-xs font-mono"
-                          autoFocus
-                        />
-                      </div>
-
-                      <div className="overflow-y-auto flex-1 divide-y divide-border/40 text-xs">
-                        {filteredFiles.length > 0 ? (
-                          filteredFiles.map((file) => {
-                            const isSelected = selectedFile?.id === file.id;
-                            return (
+                  {/* Dropdown Popover Rendered via Portal */}
+                  {mounted &&
+                    isDropdownOpen &&
+                    createPortal(
+                      <div
+                        ref={popoverRef}
+                        role="listbox"
+                        aria-label="Indexed repository files"
+                        style={{
+                          position: "fixed",
+                          top: `${dropdownPosition.top}px`,
+                          left: `${dropdownPosition.left}px`,
+                          width: `${dropdownPosition.width}px`,
+                          maxHeight: `${dropdownPosition.maxHeight}px`,
+                          zIndex: 9999,
+                        }}
+                        className="rounded-lg border border-border bg-card text-card-foreground shadow-2xl flex flex-col overflow-hidden animate-in fade-in-0 zoom-in-95 duration-100"
+                        onKeyDown={handleDropdownKeyDown}
+                      >
+                        {/* Pinned Search Input Header */}
+                        <div className="p-2 border-b border-border/60 shrink-0 bg-card space-y-1.5">
+                          <div className="relative flex items-center">
+                            <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 pointer-events-none" />
+                            <Input
+                              ref={searchInputRef}
+                              placeholder="Filter files (e.g. auth, alert, .py)..."
+                              value={fileSearchQuery}
+                              onChange={(e) => {
+                                setFileSearchQuery(e.target.value);
+                                setHighlightedIndex(0);
+                              }}
+                              className="h-8 pl-8 pr-7 text-xs font-mono"
+                            />
+                            {fileSearchQuery && (
                               <button
-                                key={file.id}
                                 type="button"
-                                onClick={() => handleSelectFile(file)}
-                                className={`w-full text-left px-2.5 py-1.5 rounded flex items-center justify-between gap-2 hover:bg-muted/50 transition-colors ${
-                                  isSelected
-                                    ? "bg-primary/10 text-primary font-medium"
-                                    : "text-foreground"
-                                }`}
+                                onClick={() => {
+                                  setFileSearchQuery("");
+                                  setHighlightedIndex(0);
+                                  searchInputRef.current?.focus();
+                                }}
+                                className="absolute right-2 p-0.5 text-muted-foreground hover:text-foreground rounded"
+                                aria-label="Clear filter"
                               >
-                                <span className="font-mono text-xs truncate flex-1">
-                                  {file.path}
-                                </span>
-                                <div className="flex items-center gap-1.5 shrink-0">
-                                  {file.language && (
-                                    <Badge
-                                      variant="outline"
-                                      className="text-[10px] h-4 font-mono uppercase px-1"
-                                    >
-                                      {file.language}
-                                    </Badge>
-                                  )}
-                                  {isSelected && (
-                                    <Check className="h-3.5 w-3.5 text-primary" />
-                                  )}
-                                </div>
+                                <X className="h-3 w-3" />
                               </button>
-                            );
-                          })
-                        ) : (
-                          <div className="py-4 text-center text-xs text-muted-foreground">
-                            No files match &quot;{fileSearchQuery}&quot;
+                            )}
                           </div>
-                        )}
-                      </div>
-                    </div>
-                  )}
+
+                          <div className="flex items-center justify-between px-1 text-[11px] text-muted-foreground font-mono">
+                            <span>
+                              {filteredFiles.length === repositoryFiles.length
+                                ? `${repositoryFiles.length} files`
+                                : `${filteredFiles.length} of ${repositoryFiles.length} files`}
+                            </span>
+                            <span className="text-[10px] hidden sm:inline text-muted-foreground/80">
+                              ↑↓ navigate • ↵ select • Esc close
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Scrollable File List */}
+                        <div
+                          className="overflow-y-auto flex-1 min-h-0 p-1 divide-y divide-border/30 text-xs"
+                        >
+                          {filteredFiles.length > 0 ? (
+                            filteredFiles.map((file, idx) => {
+                              const isSelected = selectedFile?.id === file.id;
+                              const isHighlighted = idx === highlightedIndex;
+                              return (
+                                <button
+                                  key={file.id}
+                                  ref={(el) => {
+                                    itemRefs.current[idx] = el;
+                                  }}
+                                  type="button"
+                                  role="option"
+                                  aria-selected={isSelected}
+                                  onClick={() => handleSelectFile(file)}
+                                  onMouseEnter={() => setHighlightedIndex(idx)}
+                                  className={`w-full text-left px-2.5 py-1.5 rounded flex items-center justify-between gap-2 transition-colors ${
+                                    isSelected
+                                      ? "bg-primary/15 text-primary font-medium"
+                                      : isHighlighted
+                                      ? "bg-muted text-foreground"
+                                      : "text-foreground hover:bg-muted/60"
+                                  }`}
+                                >
+                                  <span className="font-mono text-xs truncate flex-1">
+                                    {file.path}
+                                  </span>
+                                  <div className="flex items-center gap-1.5 shrink-0">
+                                    {file.language && (
+                                      <Badge
+                                        variant="outline"
+                                        className="text-[10px] h-4 font-mono uppercase px-1"
+                                      >
+                                        {file.language}
+                                      </Badge>
+                                    )}
+                                    {isSelected && (
+                                      <Check className="h-3.5 w-3.5 text-primary shrink-0" />
+                                    )}
+                                  </div>
+                                </button>
+                              );
+                            })
+                          ) : (
+                            <div className="py-6 text-center text-xs text-muted-foreground space-y-1">
+                              <p>No files match &quot;{fileSearchQuery}&quot;</p>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setFileSearchQuery("");
+                                  setHighlightedIndex(0);
+                                  searchInputRef.current?.focus();
+                                }}
+                                className="text-primary hover:underline text-[11px]"
+                              >
+                                Clear filter
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>,
+                      document.body
+                    )}
                 </div>
               </div>
 

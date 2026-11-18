@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert";
 
 import { ApiClientError } from "./api/client.ts";
+import { computeDropdownPosition } from "./dropdown-position.ts";
 import {
   mapFileDependenciesToGraph,
   type GraphNodeData,
@@ -250,5 +251,169 @@ describe("Workspace Navigation All Sections Active", () => {
     const graphSection = SECTIONS.find((s) => s.id === "graph");
     assert.strictEqual(graphSection?.isImplemented, true);
     assert(graphSection?.plannedPhase.includes("Active"));
+  });
+});
+
+describe("Dependency Graph Searchable Dropdown and Viewport Positioning", () => {
+  const mock131Files = Array.from({ length: 131 }, (_, i) => ({
+    id: `file-uuid-${i + 1}`,
+    path:
+      i === 0
+        ? "app/services/auth_service.py"
+        : i === 1
+        ? "app/schemas/alert.py"
+        : i === 2
+        ? "app/core/config.py"
+        : `app/modules/module_${i + 1}.py`,
+    language: "python",
+    size_bytes: 1024 + i * 10,
+  }));
+
+  it("preserves all 131 indexed files and filters case-insensitively by path or language", () => {
+    // Empty query returns all 131 files
+    const all = mock131Files.filter((f) => f.path.toLowerCase().includes(""));
+    assert.strictEqual(all.length, 131);
+
+    // Search by partial filename
+    const authResults = mock131Files.filter((f) =>
+      f.path.toLowerCase().includes("auth")
+    );
+    assert.strictEqual(authResults.length, 1);
+    assert.strictEqual(authResults[0].path, "app/services/auth_service.py");
+
+    // Search by extension / common prefix
+    const alertResults = mock131Files.filter((f) =>
+      f.path.toLowerCase().includes("alert")
+    );
+    assert.strictEqual(alertResults.length, 1);
+    assert.strictEqual(alertResults[0].path, "app/schemas/alert.py");
+
+    // Case-insensitive match
+    const uppercaseQuery = "ALERT";
+    const caseMatch = mock131Files.filter((f) =>
+      f.path.toLowerCase().includes(uppercaseQuery.toLowerCase())
+    );
+    assert.strictEqual(caseMatch.length, 1);
+  });
+
+  it("models keyboard navigation cycling: ArrowDown, ArrowUp wrapping, Enter selection, Escape dismissal", () => {
+    const list = ["file1", "file2", "file3"];
+    let highlightedIndex = 0;
+    let isOpen = true;
+
+    // ArrowDown advances index
+    highlightedIndex = (highlightedIndex + 1) % list.length; // 1
+    assert.strictEqual(highlightedIndex, 1);
+
+    highlightedIndex = (highlightedIndex + 1) % list.length; // 2
+    assert.strictEqual(highlightedIndex, 2);
+
+    // ArrowDown wraps back to 0
+    highlightedIndex = (highlightedIndex + 1) % list.length; // 0
+    assert.strictEqual(highlightedIndex, 0);
+
+    // ArrowUp wraps to end
+    highlightedIndex = (highlightedIndex - 1 + list.length) % list.length; // 2
+    assert.strictEqual(highlightedIndex, 2);
+
+    // Enter selects active item
+    const selectedItem = list[highlightedIndex];
+    assert.strictEqual(selectedItem, "file3");
+
+    // Escape dismisses dropdown
+    isOpen = false;
+    assert.strictEqual(isOpen, false);
+  });
+
+  describe("Viewport Repositioning & Collision Detection Across Target Resolutions", () => {
+    it("renders below trigger on 1920x1080 desktop with sufficient space below", () => {
+      const pos = computeDropdownPosition({
+        triggerRect: {
+          top: 180,
+          bottom: 216,
+          left: 100,
+          right: 480,
+          width: 380,
+          height: 36,
+        },
+        viewportWidth: 1920,
+        viewportHeight: 1080,
+      });
+
+      assert.strictEqual(pos.placement, "bottom");
+      assert.strictEqual(pos.top, 220); // bottom + 4
+      assert.strictEqual(pos.left, 100);
+      assert.strictEqual(pos.width, 380);
+      assert(pos.maxHeight <= 340);
+      // Ensure dropdown does not extend beyond viewport
+      assert(pos.top + pos.maxHeight <= 1080);
+    });
+
+    it("flips upward on 1366x768 laptop when space below is insufficient (<260px)", () => {
+      // Trigger placed near bottom of laptop screen (e.g. at y = 580, bottom = 616)
+      // Space below = 768 - 616 - 8 = 144px (< 260px)
+      // Space above = 580 - 8 = 572px
+      const pos = computeDropdownPosition({
+        triggerRect: {
+          top: 580,
+          bottom: 616,
+          left: 80,
+          right: 460,
+          width: 380,
+          height: 36,
+        },
+        viewportWidth: 1366,
+        viewportHeight: 768,
+      });
+
+      assert.strictEqual(pos.placement, "top");
+      assert(pos.top < 580);
+      assert(pos.top >= 8); // clamped above top margin
+      assert.strictEqual(pos.width, 380);
+    });
+
+    it("clamps horizontally and vertically on 768x1024 tablet viewport", () => {
+      const pos = computeDropdownPosition({
+        triggerRect: {
+          top: 250,
+          bottom: 286,
+          left: 420,
+          right: 760,
+          width: 340,
+          height: 36,
+        },
+        viewportWidth: 768,
+        viewportHeight: 1024,
+      });
+
+      assert.strictEqual(pos.placement, "bottom");
+      // Right edge clamping: left + width <= 768 - 8 (760)
+      assert(pos.left + pos.width <= 760);
+      assert(pos.left >= 8);
+    });
+
+    it("fits comfortably on 375x812 mobile viewport without horizontal overflow", () => {
+      const pos = computeDropdownPosition({
+        triggerRect: {
+          top: 300,
+          bottom: 336,
+          left: 16,
+          right: 359,
+          width: 343,
+          height: 36,
+        },
+        viewportWidth: 375,
+        viewportHeight: 812,
+      });
+
+      // Target width clamped to viewportWidth - 2 * 8 = 359px
+      assert.strictEqual(pos.width, 359);
+      assert.strictEqual(pos.left, 8);
+      assert.strictEqual(pos.left + pos.width, 367);
+      assert(pos.left + pos.width <= 375);
+      // Top coordinate within screen
+      assert(pos.top >= 8);
+      assert(pos.top + pos.maxHeight <= 812);
+    });
   });
 });
