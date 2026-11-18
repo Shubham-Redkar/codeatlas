@@ -33,11 +33,11 @@ export function getBackendStatusConfig(
     case "disconnected":
       return {
         status: "disconnected",
-        prefix: "Backend ",
-        label: "Disconnected",
-        fullLabel: "Backend Disconnected",
-        dotClass: "h-2 w-2 rounded-full bg-rose-500 shrink-0",
-        tooltip: "Backend API service is unreachable. Verify the backend server is running.",
+        prefix: "",
+        label: "Offline",
+        fullLabel: "Offline",
+        dotClass: "h-2 w-2 rounded-full bg-neutral-400 dark:bg-neutral-500 shrink-0",
+        tooltip: "Backend service is unreachable. Verify the backend server is running.",
       };
     case "connecting":
     default:

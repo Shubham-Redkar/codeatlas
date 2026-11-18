@@ -20,13 +20,13 @@ describe("Backend Connection Status Configuration", () => {
     assert.strictEqual(config.tooltip.includes("/api/backend"), false);
   });
 
-  it("provides user-friendly 'Backend Disconnected' state with rose/red indicator", () => {
+  it("provides subtle 'Offline' state with muted neutral indicator when unavailable", () => {
     const config = getBackendStatusConfig("disconnected");
     assert.strictEqual(config.status, "disconnected");
-    assert.strictEqual(config.fullLabel, "Backend Disconnected");
-    assert.strictEqual(config.label, "Disconnected");
-    assert.strictEqual(config.prefix, "Backend ");
-    assert(config.dotClass.includes("bg-rose-500"));
+    assert.strictEqual(config.fullLabel, "Offline");
+    assert.strictEqual(config.label, "Offline");
+    assert.strictEqual(config.prefix, "");
+    assert(config.dotClass.includes("bg-neutral-400") || config.dotClass.includes("bg-muted-foreground"));
     assert(config.tooltip.includes("unreachable"));
     // Ensure no internal implementation/routing paths are present
     assert.strictEqual(config.fullLabel.includes("/api/backend"), false);

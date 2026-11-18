@@ -124,15 +124,15 @@ export function WorkspaceShell() {
         </header>
 
         {/* Dynamic Studio Workspace Viewport */}
-        <main className="flex-1 p-4 md:p-8 max-w-7xl w-full mx-auto flex flex-col gap-8">
+        <main className="flex-1 p-4 md:p-6 lg:py-6 lg:px-8 max-w-7xl w-full mx-auto flex flex-col gap-6">
           {/* Section: Repositories */}
           {activeSection === "repositories" && (
-            <div className="space-y-6">
-              <div className="space-y-1.5">
+            <div className="space-y-5">
+              <div className="space-y-1">
                 <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-foreground">
                   Repository Ingestion &amp; Codebase Indexing
                 </h1>
-                <p className="text-sm md:text-base text-muted-foreground leading-relaxed">
+                <p className="text-sm md:text-base text-muted-foreground leading-normal">
                   Import a Git repository to parse symbols, construct module import topologies, and build semantic code embeddings.
                 </p>
               </div>
