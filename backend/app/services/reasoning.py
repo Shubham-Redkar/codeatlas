@@ -1,10 +1,16 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.config import Settings, get_settings
-from ..llm import DEFAULT_MAX_CONTEXT_CHARS, build_chat_messages, generate_chat_completion
+from ..llm import (
+    DEFAULT_MAX_CONTEXT_CHARS,
+    build_chat_messages,
+    generate_chat_completion,
+    get_prompt_included_results,
+)
+from .citation_validation import ValidatedCitation, extract_and_validate_citations
 from .hybrid_search import HybridSearchResult, hybrid_search
 
 
@@ -35,6 +41,7 @@ class ReasoningResponse:
 
     answer: str
     sources: list[RetrievedSource]
+    citations: list[ValidatedCitation] = field(default_factory=list)
 
 
 def _to_retrieved_source(result: HybridSearchResult) -> RetrievedSource:
@@ -107,7 +114,11 @@ async def answer_code_question(
         settings=app_settings,
     )
 
-    # 2. Prompt Construction
+    # 2. Prompt Construction & Prompt-Included Result Identification
+    prompt_results = get_prompt_included_results(
+        results=retrieval_results,
+        max_context_chars=max_context_chars,
+    )
     messages = build_chat_messages(
         query=clean_query,
         results=retrieval_results,
@@ -121,10 +132,13 @@ async def answer_code_question(
         temperature=temperature,
     )
 
-    # 4. Construct Response Contract
+    # 4. Construct Response Contract & Validate Citations
     sources = [_to_retrieved_source(res) for res in retrieval_results]
+    prompt_sources = [_to_retrieved_source(res) for res in prompt_results]
+    citations = extract_and_validate_citations(answer=answer, sources=prompt_sources)
 
     return ReasoningResponse(
         answer=answer,
         sources=sources,
+        citations=citations,
     )

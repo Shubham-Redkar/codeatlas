@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings
 from app.core.exceptions import EmbeddingError, LLMError
 from app.database.models import CodeChunkRecord
+from app.services.citation_validation import CitationStatus
 from app.services.hybrid_search import HybridSearchResult
 from app.services.reasoning import (
     ReasoningResponse,
@@ -418,3 +419,63 @@ async def test_answer_code_question_propagates_llm_error(
             query="valid query",
             settings=mock_settings,
         )
+
+
+@pytest.mark.asyncio
+async def test_answer_code_question_validates_citations_against_prompt_budget(
+    mock_settings: Settings,
+) -> None:
+    session = AsyncMock(spec=AsyncSession)
+    repo_id = uuid4()
+
+    # Chunk 1: small, will fit in prompt budget
+    chunk1 = make_chunk_record(
+        file_path="src/auth/service.py",
+        start_line=10,
+        end_line=30,
+        content="def login(): pass",
+    )
+    res1 = make_hybrid_result(chunk1, score=0.09)
+
+    # Chunk 2: will be omitted when max_context_chars is small
+    chunk2 = make_chunk_record(
+        file_path="src/billing/service.py",
+        start_line=10,
+        end_line=30,
+        content="def charge_card(card, amount): pass",
+    )
+    res2 = make_hybrid_result(chunk2, score=0.07)
+
+    llm_answer = (
+        "Login is in `src/auth/service.py:15-25`, and billing is in `src/billing/service.py:15-25`."
+    )
+    mock_hybrid_search = AsyncMock(return_value=[res1, res2])
+    mock_completion = AsyncMock(return_value=llm_answer)
+
+    with (
+        patch("app.services.reasoning.hybrid_search", mock_hybrid_search),
+        patch("app.services.reasoning.generate_chat_completion", mock_completion),
+    ):
+        # Set max_context_chars small enough to include chunk 1 but not both
+        response = await answer_code_question(
+            session=session,
+            repository_id=repo_id,
+            query="auth and billing",
+            max_context_chars=250,
+            settings=mock_settings,
+        )
+
+    # Both retrieved sources are preserved
+    assert len(response.sources) == 2
+    # But citations are validated against prompt-included sources only!
+    assert len(response.citations) == 2
+
+    # Chunk 1 was included in prompt -> VERIFIED
+    auth_cit = next(c for c in response.citations if c.file_path == "src/auth/service.py")
+    assert auth_cit.status == CitationStatus.VERIFIED
+    assert auth_cit.matched_source_path == "src/auth/service.py"
+
+    # Chunk 2 was omitted from prompt -> UNRETRIEVED_FILE
+    billing_cit = next(c for c in response.citations if c.file_path == "src/billing/service.py")
+    assert billing_cit.status == CitationStatus.UNRETRIEVED_FILE
+    assert billing_cit.matched_source_path is None

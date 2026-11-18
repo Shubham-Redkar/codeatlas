@@ -59,6 +59,40 @@ def format_chunk_context(result: HybridSearchResult, index: int) -> str:
     return "\n".join(lines)
 
 
+def select_context_chunks(
+    results: list[HybridSearchResult],
+    max_context_chars: int = DEFAULT_MAX_CONTEXT_CHARS,
+) -> tuple[list[tuple[HybridSearchResult, str]], int]:
+    """Select search results that fit within the context budget and format their chunks.
+
+    Returns:
+        tuple of (list of (result, formatted_chunk_text), omitted_count).
+    """
+    included: list[tuple[HybridSearchResult, str]] = []
+    current_chars = 0
+    omitted_count = 0
+
+    for idx, item in enumerate(results, start=1):
+        formatted_chunk = format_chunk_context(item, idx)
+        additional_chars = len(formatted_chunk) + (2 if included else 0)
+        if current_chars + additional_chars <= max_context_chars:
+            included.append((item, formatted_chunk))
+            current_chars += additional_chars
+        else:
+            omitted_count += 1
+
+    return included, omitted_count
+
+
+def get_prompt_included_results(
+    results: list[HybridSearchResult],
+    max_context_chars: int = DEFAULT_MAX_CONTEXT_CHARS,
+) -> list[HybridSearchResult]:
+    """Return only the search results whose formatted context fits within the character budget."""
+    included, _ = select_context_chunks(results, max_context_chars)
+    return [item[0] for item in included]
+
+
 def build_chat_messages(
     query: str,
     results: list[HybridSearchResult],
@@ -88,23 +122,12 @@ def build_chat_messages(
     if not results:
         context_body = "No relevant code snippets were retrieved for this query."
     else:
-        included_blocks: list[str] = []
-        current_chars = 0
-        omitted_count = 0
+        included, omitted_count = select_context_chunks(results, max_context_chars)
 
-        for idx, item in enumerate(results, start=1):
-            formatted_chunk = format_chunk_context(item, idx)
-            additional_chars = len(formatted_chunk) + (2 if included_blocks else 0)
-            if current_chars + additional_chars <= max_context_chars:
-                included_blocks.append(formatted_chunk)
-                current_chars += additional_chars
-            else:
-                omitted_count += 1
-
-        if not included_blocks:
+        if not included:
             context_body = "[All retrieved code chunks were omitted due to context budget limits.]"
         else:
-            context_body = "\n\n".join(included_blocks)
+            context_body = "\n\n".join(chunk_text for _, chunk_text in included)
             if omitted_count > 0:
                 context_body += (
                     f"\n\n[Note: {omitted_count} retrieved code chunk(s) "

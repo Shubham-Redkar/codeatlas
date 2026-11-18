@@ -7,6 +7,8 @@ from app.llm.prompts import (
     DEFAULT_MAX_CONTEXT_CHARS,
     SYSTEM_PROMPT,
     build_chat_messages,
+    get_prompt_included_results,
+    select_context_chunks,
 )
 from app.services.hybrid_search import HybridSearchResult
 
@@ -302,3 +304,22 @@ def test_build_chat_messages_deterministic_output() -> None:
     msg2 = build_chat_messages(query="deterministic test", results=[r1, r2])
 
     assert msg1 == msg2
+
+
+def test_select_context_chunks_and_get_prompt_included_results() -> None:
+    chunk1 = make_chunk_record(file_path="src/small1.py", content="small 1")
+    chunk2 = make_chunk_record(file_path="src/huge.py", content="H" * 500)
+    chunk3 = make_chunk_record(file_path="src/small2.py", content="small 2")
+
+    r1 = make_hybrid_result(chunk1, score=0.09)
+    r2 = make_hybrid_result(chunk2, score=0.08)
+    r3 = make_hybrid_result(chunk3, score=0.07)
+
+    included, omitted_count = select_context_chunks([r1, r2, r3], max_context_chars=650)
+    assert len(included) == 2
+    assert omitted_count == 1
+    assert [item[0].chunk.file_path for item in included] == ["src/small1.py", "src/small2.py"]
+
+    included_results = get_prompt_included_results([r1, r2, r3], max_context_chars=650)
+    assert len(included_results) == 2
+    assert [r.chunk.file_path for r in included_results] == ["src/small1.py", "src/small2.py"]
