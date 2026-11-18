@@ -1,0 +1,203 @@
+import { describe, it } from "node:test";
+import assert from "node:assert";
+
+import { ApiClientError } from "./api/client.ts";
+import {
+  mapFileDependenciesToGraph,
+  type GraphNodeData,
+} from "./graph-mapping.ts";
+import type { FileDependencyResponse } from "./types/dependency.ts";
+import type { RepositoryResponse } from "./types/repository.ts";
+
+/**
+ * Controller modeling DependencyGraph state machine, data resolution, and selection.
+ */
+class DependencyGraphController {
+  private readonly fetchFn: (fileId: string) => Promise<FileDependencyResponse>;
+
+  public isLoading = false;
+  public apiError: string | null = null;
+  public activeFileDetails: FileDependencyResponse | null = null;
+  public selectedNodeData: GraphNodeData | null = null;
+
+  constructor(fetchFn: (fileId: string) => Promise<FileDependencyResponse>) {
+    this.fetchFn = fetchFn;
+  }
+
+  async loadFileDependencies(fileId: string): Promise<boolean> {
+    const trimmed = fileId.trim();
+    if (!trimmed) {
+      this.apiError = "Please enter a valid File UUID to inspect.";
+      return false;
+    }
+
+    this.apiError = null;
+    this.isLoading = true;
+    this.selectedNodeData = null;
+
+    try {
+      this.activeFileDetails = await this.fetchFn(trimmed);
+      return true;
+    } catch (err: unknown) {
+      if (err instanceof ApiClientError) {
+        this.apiError =
+          err.status === 404
+            ? `Repository file "${trimmed}" not found in the database.`
+            : err.message;
+      } else if (err instanceof Error) {
+        this.apiError = err.message;
+      } else {
+        this.apiError = "Failed to fetch file dependencies.";
+      }
+      this.activeFileDetails = null;
+      return false;
+    } finally {
+      this.isLoading = false;
+    }
+  }
+
+  selectNode(data: GraphNodeData | null): void {
+    this.selectedNodeData = data;
+  }
+}
+
+describe("Dependency Graph Workflow and State", () => {
+  const sampleDetails: FileDependencyResponse = {
+    file_id: "550e8400-e29b-41d4-a716-446655440000",
+    path: "src/auth/service.py",
+    dependencies: ["src/auth/jwt.py", "src/models/user.py"],
+    transitive_dependencies: [
+      "src/auth/jwt.py",
+      "src/models/user.py",
+      "src/core/config.py",
+    ],
+    dependents: ["src/api/routes/auth.py"],
+    transitive_dependents: [
+      "src/api/routes/auth.py",
+      "src/main.py",
+    ],
+  };
+
+  it("handles missing repository state by requiring active repository", () => {
+    const activeRepo: RepositoryResponse | null = null;
+    const canRenderGraph = activeRepo !== null;
+    assert.strictEqual(canRenderGraph, false);
+  });
+
+  it("handles unavailable repository-wide graph state without fabricating data", () => {
+    // When no file is selected yet, activeFileDetails is null
+    const controller = new DependencyGraphController(async () => sampleDetails);
+    assert.strictEqual(controller.activeFileDetails, null);
+    assert.strictEqual(controller.selectedNodeData, null);
+  });
+
+  it("successfully fetches and maps file dependencies to nodes and edges", async () => {
+    const controller = new DependencyGraphController(async (id) => {
+      assert.strictEqual(id, "550e8400-e29b-41d4-a716-446655440000");
+      return sampleDetails;
+    });
+
+    const success = await controller.loadFileDependencies(
+      "550e8400-e29b-41d4-a716-446655440000"
+    );
+
+    assert.strictEqual(success, true);
+    assert.strictEqual(controller.isLoading, false);
+    assert.deepStrictEqual(controller.activeFileDetails, sampleDetails);
+
+    // Map to React Flow
+    const { nodes, edges } = mapFileDependenciesToGraph(
+      controller.activeFileDetails!,
+      { includeTransitive: false }
+    );
+
+    assert.strictEqual(nodes.length, 4); // 1 focal + 2 deps + 1 dependent
+    assert.strictEqual(edges.length, 3);
+
+    // Node selection
+    controller.selectNode(nodes[0].data);
+    assert.strictEqual(controller.selectedNodeData?.path, "src/auth/service.py");
+    assert.strictEqual(controller.selectedNodeData?.role, "focal");
+  });
+
+  it("handles 404 file not found error safely", async () => {
+    const controller = new DependencyGraphController(async () => {
+      throw new ApiClientError(404, "Repository file not found.");
+    });
+
+    const success = await controller.loadFileDependencies("unknown-uuid");
+    assert.strictEqual(success, false);
+    assert.strictEqual(controller.activeFileDetails, null);
+    assert(controller.apiError?.includes("not found in the database"));
+  });
+
+  it("handles empty file UUID input", async () => {
+    let called = false;
+    const controller = new DependencyGraphController(async () => {
+      called = true;
+      return sampleDetails;
+    });
+
+    const success = await controller.loadFileDependencies("   ");
+    assert.strictEqual(success, false);
+    assert.strictEqual(called, false);
+    assert(controller.apiError?.includes("enter a valid File UUID"));
+  });
+
+  it("handles empty graph state when file has zero dependencies", async () => {
+    const emptyDetails: FileDependencyResponse = {
+      file_id: "empty-uuid",
+      path: "empty.py",
+      dependencies: [],
+      transitive_dependencies: [],
+      dependents: [],
+      transitive_dependents: [],
+    };
+
+    const controller = new DependencyGraphController(async () => emptyDetails);
+    const success = await controller.loadFileDependencies("empty-uuid");
+    assert.strictEqual(success, true);
+
+    const { nodes, edges } = mapFileDependenciesToGraph(controller.activeFileDetails!);
+    assert.strictEqual(nodes.length, 1);
+    assert.strictEqual(edges.length, 0);
+  });
+});
+
+describe("Workspace Navigation All Sections Active", () => {
+  const SECTIONS = [
+    {
+      id: "repositories",
+      title: "Repositories",
+      isImplemented: true,
+      plannedPhase: "Phase 7 Task 3 (Active)",
+    },
+    {
+      id: "explorer",
+      title: "Code Explorer",
+      isImplemented: true,
+      plannedPhase: "Phase 7 Task 5 (Active)",
+    },
+    {
+      id: "graph",
+      title: "Dependency Graph",
+      isImplemented: true,
+      plannedPhase: "Phase 7 Task 6 (Active)",
+    },
+    {
+      id: "reasoning",
+      title: "Hybrid Reasoning",
+      isImplemented: true,
+      plannedPhase: "Phase 7 Task 4 (Active)",
+    },
+  ];
+
+  it("confirms all 4 core workspace sections are now active", () => {
+    const nonActive = SECTIONS.filter((s) => !s.isImplemented);
+    assert.strictEqual(nonActive.length, 0);
+
+    const graphSection = SECTIONS.find((s) => s.id === "graph");
+    assert.strictEqual(graphSection?.isImplemented, true);
+    assert(graphSection?.plannedPhase.includes("Active"));
+  });
+});

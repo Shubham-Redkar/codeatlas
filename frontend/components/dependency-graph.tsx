@@ -1,0 +1,506 @@
+"use client";
+
+import * as React from "react";
+import {
+  ReactFlow,
+  Controls,
+  Background,
+  BackgroundVariant,
+  MiniMap,
+  MarkerType,
+  type Node,
+  type Edge,
+  type NodeMouseHandler,
+} from "@xyflow/react";
+import "@xyflow/react/dist/style.css";
+
+import {
+  AlertCircle,
+  FileCode2,
+  FolderGit2,
+  GitBranch,
+  GitFork,
+  Info,
+  Loader2,
+  RotateCcw,
+  Search,
+  Sparkles,
+} from "lucide-react";
+
+import { getFileDependencies } from "@/lib/api";
+import { ApiClientError } from "@/lib/api/client";
+import {
+  mapFileDependenciesToGraph,
+  type GraphNodeData,
+} from "@/lib/graph-mapping";
+import type { FileDependencyResponse, RepositoryResponse } from "@/lib/types";
+
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+
+export interface DependencyGraphProps {
+  activeRepository: RepositoryResponse | null;
+  onNavigateToRepositories: () => void;
+  onNavigateToReasoning: () => void;
+}
+
+export function DependencyGraph({
+  activeRepository,
+  onNavigateToRepositories,
+  onNavigateToReasoning,
+}: DependencyGraphProps) {
+  const [fileIdInput, setFileIdInput] = React.useState("");
+  const [includeTransitive, setIncludeTransitive] = React.useState(false);
+
+  const [isLoading, setIsLoading] = React.useState(false);
+  const [apiError, setApiError] = React.useState<string | null>(null);
+  const [activeFileDetails, setActiveFileDetails] =
+    React.useState<FileDependencyResponse | null>(null);
+
+  const [selectedNodeData, setSelectedNodeData] =
+    React.useState<GraphNodeData | null>(null);
+
+  // Derive React Flow nodes and edges purely from activeFileDetails and includeTransitive
+  const { nodes, edges } = React.useMemo(() => {
+    if (!activeFileDetails) {
+      return { nodes: [], edges: [] };
+    }
+
+    const { nodes: mappedNodes, edges: mappedEdges } =
+      mapFileDependenciesToGraph(activeFileDetails, { includeTransitive });
+
+    const formattedNodes: Node[] = mappedNodes.map((n) => {
+      const isFocal = n.data.role === "focal";
+      const isDep = n.data.role === "dependency";
+
+      let nodeBg = "bg-card border-border text-foreground";
+      if (isFocal) {
+        nodeBg =
+          "bg-primary/10 border-primary text-foreground ring-2 ring-primary/40 font-semibold";
+      } else if (isDep) {
+        nodeBg = "bg-blue-500/10 border-blue-500/40 text-foreground";
+      } else {
+        nodeBg = "bg-purple-500/10 border-purple-500/40 text-foreground";
+      }
+
+      return {
+        id: n.id,
+        position: n.position,
+        data: {
+          label: (
+            <div className="flex flex-col gap-0.5 text-left">
+              <span className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">
+                {isFocal ? "Focal File" : isDep ? "Imports" : "Imported By"}
+              </span>
+              <span className="font-mono text-xs font-medium truncate max-w-[200px]">
+                {n.data.label}
+              </span>
+            </div>
+          ),
+          raw: n.data,
+        },
+        className: `rounded-lg border px-3 py-2 text-xs shadow-sm transition-all ${nodeBg}`,
+      };
+    });
+
+    const formattedEdges: Edge[] = mappedEdges.map((e) => ({
+      id: e.id,
+      source: e.source,
+      target: e.target,
+      label: e.label,
+      animated: e.animated,
+      style: {
+        stroke: "oklch(0.556 0 0)",
+        strokeWidth: 1.5,
+        ...e.style,
+      },
+      markerEnd: {
+        type: MarkerType.ArrowClosed,
+        color: "oklch(0.556 0 0)",
+      },
+      labelStyle: {
+        fill: "oklch(0.708 0 0)",
+        fontSize: 10,
+        fontFamily: "monospace",
+      },
+    }));
+
+    return { nodes: formattedNodes, edges: formattedEdges };
+  }, [activeFileDetails, includeTransitive]);
+
+  const handleFetchFileDependencies = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+
+    const trimmed = fileIdInput.trim();
+    if (!trimmed) {
+      setApiError("Please enter a valid File UUID to inspect.");
+      return;
+    }
+
+    setApiError(null);
+    setIsLoading(true);
+    setSelectedNodeData(null);
+
+    try {
+      const result = await getFileDependencies(trimmed);
+      setActiveFileDetails(result);
+    } catch (err: unknown) {
+      if (err instanceof ApiClientError) {
+        setApiError(
+          err.status === 404
+            ? `Repository file "${trimmed}" not found in the database.`
+            : err.message
+        );
+      } else if (err instanceof Error) {
+        setApiError(err.message);
+      } else {
+        setApiError("Failed to fetch file dependencies.");
+      }
+      setActiveFileDetails(null);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleNodeClick: NodeMouseHandler = (_, node) => {
+    const rawData = (node.data as { raw?: GraphNodeData })?.raw;
+    if (rawData) {
+      setSelectedNodeData(rawData);
+    }
+  };
+
+  // If no repository is active, show missing repository empty state
+  if (!activeRepository) {
+    return (
+      <Card className="border-dashed max-w-2xl mx-auto">
+        <CardHeader className="text-center items-center pb-2">
+          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-muted text-muted-foreground mb-2">
+            <FolderGit2 className="h-6 w-6" />
+          </div>
+          <CardTitle className="text-base">No Repository Selected</CardTitle>
+          <CardDescription className="max-w-md text-xs">
+            Dependency Graph requires an active repository context.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex justify-center pb-6 pt-2">
+          <Button
+            onClick={onNavigateToRepositories}
+            size="sm"
+            className="gap-2"
+          >
+            <FolderGit2 className="h-4 w-4" />
+            Go to Repository Ingestion
+          </Button>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-6 w-full max-w-6xl mx-auto">
+      {/* Header & Repository Context */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-4">
+        <div>
+          <h2 className="text-xl font-semibold tracking-tight flex items-center gap-2">
+            <GitFork className="h-5 w-5 text-primary" />
+            Dependency Graph Visualization
+          </h2>
+          <p className="text-xs text-muted-foreground">
+            Interactive React Flow topology of repository import relationships.
+          </p>
+        </div>
+
+        {/* Real repository context */}
+        <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 text-xs">
+            <FolderGit2 className="h-3.5 w-3.5 text-primary" />
+            <span className="font-semibold text-foreground">{activeRepository.name}</span>
+            <span className="text-muted-foreground flex items-center gap-1">
+              <GitBranch className="h-3 w-3" />
+              {activeRepository.branch}
+            </span>
+            <Badge variant="secondary" className="font-mono text-[10px] h-4 px-1.5 ml-1">
+              {activeRepository.file_count} indexed files
+            </Badge>
+          </div>
+        </div>
+      </div>
+
+      {/* Architectural Boundary Notice */}
+      <div
+        className="rounded-lg border border-border bg-muted/40 p-4 text-xs space-y-2"
+        role="region"
+        aria-label="Repository-wide dependency graph boundary notice"
+      >
+        <div className="flex items-center gap-2 font-medium text-foreground">
+          <Info className="h-4 w-4 text-primary shrink-0" />
+          <span className="text-sm">Architecture Notice: Dependency Graph Scope</span>
+        </div>
+        <p className="text-muted-foreground leading-relaxed pl-6">
+          The current CodeAtlas backend provides verified file-level dependency analysis through{" "}
+          <code className="text-xs font-mono bg-background px-1.5 py-0.5 rounded border border-border">
+            GET /api/v1/repositories/files/{`{file_id}`}/dependencies
+          </code>
+          , but does not expose a repository-wide graph aggregation endpoint. You can inspect any indexed file UUID below to visualize its direct and transitive import relationships.
+        </p>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pl-6 pt-1">
+          <span className="text-[11px] text-muted-foreground">
+            Cross-file symbol impact and citation metadata are also available in Hybrid Reasoning.
+          </span>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={onNavigateToReasoning}
+            className="h-7 text-xs gap-1.5 w-fit"
+          >
+            <Search className="h-3 w-3" />
+            Query in Hybrid Reasoning
+          </Button>
+        </div>
+      </div>
+
+      {/* File Dependency Inspection Bar */}
+      <Card>
+        <CardContent className="pt-4 pb-4">
+          <form
+            onSubmit={handleFetchFileDependencies}
+            className="flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          >
+            <div className="flex-1 flex flex-col sm:flex-row sm:items-center gap-2">
+              <label
+                htmlFor="file-uuid-input"
+                className="text-xs font-medium text-foreground whitespace-nowrap"
+              >
+                Inspect File UUID:
+              </label>
+              <Input
+                id="file-uuid-input"
+                name="fileId"
+                placeholder="e.g. 550e8400-e29b-41d4-a716-446655440000"
+                value={fileIdInput}
+                onChange={(e) => {
+                  setFileIdInput(e.target.value);
+                  if (apiError) setApiError(null);
+                }}
+                disabled={isLoading}
+                className="h-8 text-xs font-mono max-w-md"
+              />
+            </div>
+
+            <div className="flex items-center gap-2">
+              <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={includeTransitive}
+                  onChange={(e) => setIncludeTransitive(e.target.checked)}
+                  className="rounded border-border text-primary focus:ring-primary/40 h-3.5 w-3.5"
+                />
+                <span>Include Transitive</span>
+              </label>
+
+              <Button
+                type="submit"
+                size="sm"
+                disabled={isLoading}
+                className="h-8 gap-1.5"
+              >
+                {isLoading ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    Loading Graph...
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="h-3.5 w-3.5" />
+                    Load Graph
+                  </>
+                )}
+              </Button>
+            </div>
+          </form>
+
+          {apiError && (
+            <p className="text-xs text-destructive flex items-center gap-1 mt-2.5" role="alert">
+              <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+              {apiError}
+            </p>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Main React Flow Graph Canvas */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        {/* React Flow Viewport Container */}
+        <div className="lg:col-span-9 relative h-[540px] w-full rounded-lg border border-border bg-[#121212] overflow-hidden shadow-sm">
+          {activeFileDetails ? (
+            <ReactFlow
+              nodes={nodes}
+              edges={edges}
+              onNodeClick={handleNodeClick}
+              fitView
+              className="dark bg-[#121212]"
+            >
+              <Background variant={BackgroundVariant.Dots} gap={16} size={1} color="#333333" />
+              <Controls className="bg-card border-border text-foreground" />
+              <MiniMap
+                className="bg-card border border-border rounded-md overflow-hidden"
+                nodeColor={(node) => {
+                  const role = (node.data as { raw?: GraphNodeData })?.raw?.role;
+                  if (role === "focal") return "oklch(0.205 0 0)";
+                  if (role === "dependency") return "#3b82f6";
+                  return "#a855f7";
+                }}
+              />
+            </ReactFlow>
+          ) : (
+            /* Empty State Overlay when no file dependency has been loaded */
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center">
+              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-muted/30 text-muted-foreground">
+                <GitFork className="h-6 w-6" />
+              </div>
+              <h3 className="text-sm font-semibold text-foreground">
+                Repository-Wide Graph Endpoint Unavailable
+              </h3>
+              <p className="max-w-md text-xs text-muted-foreground leading-relaxed">
+                The CodeAtlas backend currently isolates dependency analysis to individual files.
+                Enter a verified file UUID above to visualize its dependency graph, or query symbols in Hybrid Reasoning.
+              </p>
+            </div>
+          )}
+        </div>
+
+        {/* Node Metadata Inspector Sidebar */}
+        <div className="lg:col-span-3 space-y-4">
+          <Card className="h-[540px] flex flex-col">
+            <CardHeader className="pb-3 border-b border-border/60">
+              <CardTitle className="text-xs font-semibold uppercase tracking-wider flex items-center gap-1.5">
+                <FileCode2 className="h-4 w-4 text-primary" />
+                Node Inspector
+              </CardTitle>
+              <CardDescription className="text-[11px]">
+                Click any node in the graph to inspect its relationship metadata.
+              </CardDescription>
+            </CardHeader>
+
+            <CardContent className="flex-1 overflow-y-auto p-4 space-y-4 text-xs">
+              {selectedNodeData ? (
+                <div className="space-y-3">
+                  <div className="space-y-1">
+                    <span className="text-[10px] uppercase font-mono text-muted-foreground">
+                      Node Path
+                    </span>
+                    <p className="font-mono text-xs font-semibold text-foreground break-all bg-muted/40 p-2 rounded border border-border">
+                      {selectedNodeData.path}
+                    </p>
+                  </div>
+
+                  <div className="space-y-1">
+                    <span className="text-[10px] uppercase font-mono text-muted-foreground">
+                      Relationship Role
+                    </span>
+                    <div>
+                      <Badge
+                        variant={selectedNodeData.role === "focal" ? "default" : "outline"}
+                        className="font-mono text-xs uppercase"
+                      >
+                        {selectedNodeData.role === "focal"
+                          ? "Inspected Focal File"
+                          : selectedNodeData.role === "dependency"
+                          ? "Imported Dependency"
+                          : "Imported By Dependent"}
+                      </Badge>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <span className="text-[10px] uppercase font-mono text-muted-foreground">
+                      Dependency Type
+                    </span>
+                    <p className="text-xs text-foreground font-medium">
+                      {selectedNodeData.isDirect ? "Direct Import" : "Transitive Import"}
+                    </p>
+                  </div>
+
+                  {selectedNodeData.fileId && (
+                    <div className="space-y-1">
+                      <span className="text-[10px] uppercase font-mono text-muted-foreground">
+                        File UUID
+                      </span>
+                      <code className="font-mono text-[11px] block bg-background p-1.5 rounded border border-border break-all">
+                        {selectedNodeData.fileId}
+                      </code>
+                    </div>
+                  )}
+
+                  <div className="pt-2">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setSelectedNodeData(null)}
+                      className="h-7 text-xs gap-1 text-muted-foreground"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      Clear Selection
+                    </Button>
+                  </div>
+                </div>
+              ) : activeFileDetails ? (
+                <div className="space-y-3">
+                  <div className="space-y-1">
+                    <span className="text-[10px] uppercase font-mono text-muted-foreground">
+                      Active Graph Details
+                    </span>
+                    <p className="font-mono text-xs font-semibold text-foreground break-all">
+                      {activeFileDetails.path}
+                    </p>
+                  </div>
+                  <div className="space-y-1 text-muted-foreground text-[11px]">
+                    <div>
+                      Direct Dependencies:{" "}
+                      <span className="text-foreground font-semibold">
+                        {activeFileDetails.dependencies.length}
+                      </span>
+                    </div>
+                    <div>
+                      Direct Dependents:{" "}
+                      <span className="text-foreground font-semibold">
+                        {activeFileDetails.dependents.length}
+                      </span>
+                    </div>
+                    <div>
+                      Transitive Dependencies:{" "}
+                      <span className="text-foreground font-semibold">
+                        {activeFileDetails.transitive_dependencies.length}
+                      </span>
+                    </div>
+                    <div>
+                      Transitive Dependents:{" "}
+                      <span className="text-foreground font-semibold">
+                        {activeFileDetails.transitive_dependents.length}
+                      </span>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-muted-foreground pt-2">
+                    Click any node in the canvas to inspect its metadata.
+                  </p>
+                </div>
+              ) : (
+                <p className="text-xs text-muted-foreground italic">
+                  No node selected. Load a file graph above or click on any rendered node.
+                </p>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+    </div>
+  );
+}
