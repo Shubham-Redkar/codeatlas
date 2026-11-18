@@ -1,11 +1,18 @@
+from uuid import UUID
+
 from fastapi import APIRouter, status
 from pydantic import HttpUrl
 
+from ...schemas.reasoning import (
+    CodeQueryRequest,
+    CodeQueryResponse,
+    RetrievedSourceResponse,
+)
 from ...schemas.repositories import (
     RepositoryCreateRequest,
     RepositoryResponse,
 )
-from ...services import ingest_repository
+from ...services import answer_code_question, ingest_repository
 from ..dependencies import SessionDep
 
 router = APIRouter(
@@ -36,4 +43,47 @@ async def create_repository(
         url=HttpUrl(repository.url),
         branch=repository.branch,
         file_count=file_count,
+    )
+
+
+@router.post(
+    "/{repository_id}/query",
+    response_model=CodeQueryResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def query_repository(
+    repository_id: UUID,
+    request: CodeQueryRequest,
+    session: SessionDep,
+) -> CodeQueryResponse:
+    """Answer a question about a repository using hybrid retrieval and LLM reasoning."""
+    response = await answer_code_question(
+        session=session,
+        repository_id=repository_id,
+        query=request.query,
+        limit=request.limit,
+    )
+
+    return CodeQueryResponse(
+        answer=response.answer,
+        sources=[
+            RetrievedSourceResponse(
+                file_path=s.file_path,
+                start_line=s.start_line,
+                end_line=s.end_line,
+                language=s.language,
+                symbol_name=s.symbol_name,
+                symbol_kind=s.symbol_kind,
+                parent_name=s.parent_name,
+                score=s.score,
+                rrf_score=s.rrf_score,
+                rerank_score=s.rerank_score,
+                vector_rank=s.vector_rank,
+                graph_rank=s.graph_rank,
+                vector_distance=s.vector_distance,
+                graph_depth=s.graph_depth,
+                graph_direction=s.graph_direction,
+            )
+            for s in response.sources
+        ],
     )
