@@ -323,7 +323,7 @@ export function RepositoryIngestionForm({
             </CardHeader>
 
             <form onSubmit={handleSubmit} noValidate>
-              <CardContent className="space-y-4 pt-5">
+              <CardContent className="space-y-4 pt-5 pb-6">
                 {/* Repository URL Input */}
                 <div className="space-y-2">
                   <label
