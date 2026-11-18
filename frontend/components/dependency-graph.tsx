@@ -352,8 +352,8 @@ export function DependencyGraph({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
         {/* React Flow Viewport Container */}
         <div
-          className={`lg:col-span-9 relative h-[540px] w-full rounded-lg border border-border overflow-hidden shadow-sm transition-colors ${
-            isDark ? "bg-[#0f172a]" : "bg-[#f8fafc]"
+          className={`lg:col-span-9 relative h-[600px] w-full rounded-lg border border-border overflow-hidden shadow-sm transition-colors ${
+            isDark ? "bg-[#0b1120]" : "bg-[#f8fafc]"
           }`}
         >
           {activeFileDetails ? (
@@ -379,13 +379,13 @@ export function DependencyGraph({
                   if (role === "dependency") return isDark ? "#38bdf8" : "#0284c7";
                   return isDark ? "#c084fc" : "#9333ea";
                 }}
-                maskColor={isDark ? "rgba(15, 23, 42, 0.7)" : "rgba(248, 250, 252, 0.7)"}
+                maskColor={isDark ? "rgba(11, 17, 32, 0.7)" : "rgba(248, 250, 252, 0.7)"}
               />
             </ReactFlow>
           ) : (
             /* Empty State Overlay when no file dependency has been loaded */
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center">
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-muted/30 text-muted-foreground">
+              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-muted/40 text-muted-foreground">
                 <GitFork className="h-6 w-6" />
               </div>
               <h3 className="text-sm font-semibold text-foreground">
@@ -401,7 +401,7 @@ export function DependencyGraph({
 
         {/* Node Metadata Inspector Sidebar */}
         <div className="lg:col-span-3 space-y-4">
-          <Card className="h-[540px] flex flex-col">
+          <Card className="h-[600px] flex flex-col shadow-xs">
             <CardHeader className="pb-3 border-b border-border/60">
               <CardTitle className="text-xs font-semibold uppercase tracking-wider flex items-center gap-1.5">
                 <FileCode2 className="h-4 w-4 text-primary" />
