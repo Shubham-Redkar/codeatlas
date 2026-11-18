@@ -8,6 +8,7 @@ import {
   Background,
   BackgroundVariant,
   MiniMap,
+  Panel,
   MarkerType,
   type Node,
   type Edge,
@@ -19,12 +20,14 @@ import {
   AlertCircle,
   Check,
   ChevronDown,
+  ChevronUp,
   FileCode2,
   FolderGit2,
   GitBranch,
   GitFork,
   Info,
   Loader2,
+  Map,
   RotateCcw,
   Search,
   Sparkles,
@@ -34,6 +37,12 @@ import {
 import { getFileDependencies, getRepositoryFiles } from "@/lib/api";
 import { ApiClientError } from "@/lib/api/client";
 import { computeDropdownPosition } from "@/lib/dropdown-position";
+import {
+  getMiniMapNodeColor,
+  getMiniMapThemeColors,
+  getResponsiveMiniMapDimensions,
+  MINIMAP_DESKTOP_DIMS,
+} from "@/lib/minimap-config";
 import {
   mapFileDependenciesToGraph,
   type GraphNodeData,
@@ -71,6 +80,19 @@ function useIsMounted() {
   );
 }
 
+function useMiniMapDimensions() {
+  const subscribe = React.useCallback((callback: () => void) => {
+    window.addEventListener("resize", callback);
+    return () => window.removeEventListener("resize", callback);
+  }, []);
+
+  return React.useSyncExternalStore(
+    subscribe,
+    () => getResponsiveMiniMapDimensions(window.innerWidth),
+    () => MINIMAP_DESKTOP_DIMS
+  );
+}
+
 export function DependencyGraph({
   activeRepository,
   onNavigateToRepositories,
@@ -79,6 +101,9 @@ export function DependencyGraph({
   const { theme } = useTheme();
   const isDark = theme === "dark";
   const mounted = useIsMounted();
+  const [showMiniMap, setShowMiniMap] = React.useState(true);
+  const miniMapDimensions = useMiniMapDimensions();
+  const miniMapTheme = React.useMemo(() => getMiniMapThemeColors(isDark), [isDark]);
 
   const [repositoryFiles, setRepositoryFiles] = React.useState<RepositoryFileItem[]>([]);
   const [isLoadingFiles, setIsLoadingFiles] = React.useState(false);
@@ -877,16 +902,51 @@ export function DependencyGraph({
                 color={isDark ? "#334155" : "#cbd5e1"}
               />
               <Controls className="bg-card border-border text-foreground shadow-sm" />
-              <MiniMap
-                className="hidden sm:block bg-card border border-border rounded-md overflow-hidden shadow-sm"
-                nodeColor={(node) => {
-                  const role = (node.data as { raw?: GraphNodeData })?.raw?.role;
-                  if (role === "focal") return isDark ? "#3b82f6" : "#2563eb";
-                  if (role === "dependency") return isDark ? "#38bdf8" : "#0284c7";
-                  return isDark ? "#c084fc" : "#9333ea";
-                }}
-                maskColor={isDark ? "rgba(11, 17, 32, 0.7)" : "rgba(248, 250, 252, 0.7)"}
-              />
+              <Panel
+                position="bottom-right"
+                className="!m-3 sm:!m-4 flex flex-col items-end gap-1.5 z-10 pointer-events-auto select-none"
+              >
+                <button
+                  type="button"
+                  onClick={() => setShowMiniMap((prev) => !prev)}
+                  aria-expanded={showMiniMap}
+                  aria-label={showMiniMap ? "Hide MiniMap overview" : "Show MiniMap overview"}
+                  title={showMiniMap ? "Collapse MiniMap" : "Expand MiniMap"}
+                  className="flex items-center gap-1.5 rounded-lg border border-border/80 bg-card/90 hover:bg-card px-2.5 py-1 text-xs font-medium text-muted-foreground hover:text-foreground shadow-xs backdrop-blur-xs transition-all duration-150 focus:outline-hidden focus:ring-1 focus:ring-ring"
+                >
+                  <Map className="h-3.5 w-3.5 text-primary shrink-0" />
+                  <span className="text-[11px] font-medium">MiniMap</span>
+                  {showMiniMap ? (
+                    <ChevronDown className="h-3 w-3 opacity-60 transition-transform" />
+                  ) : (
+                    <ChevronUp className="h-3 w-3 opacity-60 transition-transform" />
+                  )}
+                </button>
+
+                {showMiniMap && (
+                  <MiniMap
+                    className="!static !m-0 rounded-xl border border-border/80 shadow-md backdrop-blur-xs overflow-hidden transition-all duration-200"
+                    style={{
+                      width: miniMapDimensions.width,
+                      height: miniMapDimensions.height,
+                    }}
+                    bgColor={miniMapTheme.bgColor}
+                    maskColor={miniMapTheme.maskColor}
+                    maskStrokeColor={miniMapTheme.maskStrokeColor}
+                    maskStrokeWidth={miniMapTheme.maskStrokeWidth}
+                    nodeColor={(node) => {
+                      const role = (node.data as { raw?: GraphNodeData })?.raw?.role;
+                      return getMiniMapNodeColor(role, isDark);
+                    }}
+                    nodeStrokeColor={miniMapTheme.nodeStrokeColor}
+                    nodeStrokeWidth={miniMapTheme.nodeStrokeWidth}
+                    nodeBorderRadius={miniMapTheme.nodeBorderRadius}
+                    pannable
+                    zoomable
+                    ariaLabel="CodeAtlas Dependency Graph Overview"
+                  />
+                )}
+              </Panel>
             </ReactFlow>
           ) : (
             /* Empty State Overlay when no file dependency has been loaded */

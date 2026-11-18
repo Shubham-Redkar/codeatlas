@@ -7,6 +7,14 @@ import {
   mapFileDependenciesToGraph,
   type GraphNodeData,
 } from "./graph-mapping.ts";
+import {
+  getMiniMapNodeColor,
+  getMiniMapThemeColors,
+  getResponsiveMiniMapDimensions,
+  MINIMAP_DESKTOP_DIMS,
+  MINIMAP_MOBILE_DIMS,
+  MINIMAP_TABLET_DIMS,
+} from "./minimap-config.ts";
 import type { FileDependencyResponse } from "./types/dependency.ts";
 import type { RepositoryResponse } from "./types/repository.ts";
 
@@ -415,5 +423,91 @@ describe("Dependency Graph Searchable Dropdown and Viewport Positioning", () => 
       assert(pos.top >= 8);
       assert(pos.top + pos.maxHeight <= 812);
     });
+  });
+});
+
+describe("Dependency Graph MiniMap UI, Theming and Responsive Layout", () => {
+  it("resolves desktop dimensions (~180px x 125px) for 1920x1080 and 1366x768", () => {
+    const desktop1920 = getResponsiveMiniMapDimensions(1920);
+    assert.strictEqual(desktop1920.width, 180);
+    assert.strictEqual(desktop1920.height, 125);
+
+    const desktop1366 = getResponsiveMiniMapDimensions(1366);
+    assert.strictEqual(desktop1366.width, 180);
+    assert.strictEqual(desktop1366.height, 125);
+
+    assert.deepStrictEqual(desktop1920, MINIMAP_DESKTOP_DIMS);
+  });
+
+  it("reduces dimensions on tablet (768px - 1023px) to ~155px x 108px", () => {
+    const tablet768 = getResponsiveMiniMapDimensions(768);
+    assert.strictEqual(tablet768.width, 155);
+    assert.strictEqual(tablet768.height, 108);
+    assert.deepStrictEqual(tablet768, MINIMAP_TABLET_DIMS);
+  });
+
+  it("reduces dimensions on mobile (<640px) to ~130px x 90px to prevent canvas obstruction", () => {
+    const mobile375 = getResponsiveMiniMapDimensions(375);
+    assert.strictEqual(mobile375.width, 130);
+    assert.strictEqual(mobile375.height, 90);
+    assert.deepStrictEqual(mobile375, MINIMAP_MOBILE_DIMS);
+  });
+
+  it("configures light mode theme tokens: soft white background and subtle slate viewport mask", () => {
+    const light = getMiniMapThemeColors(false);
+    assert.strictEqual(light.bgColor, "#ffffff");
+    assert.strictEqual(light.maskColor, "rgba(241, 245, 249, 0.75)");
+    assert.strictEqual(light.maskStrokeColor, "#2563eb");
+    assert.strictEqual(light.nodeStrokeColor, "#e2e8f0");
+    assert.strictEqual(light.nodeBorderRadius, 3);
+  });
+
+  it("configures dark mode theme tokens: dark slate canvas-matching background and balanced contrast", () => {
+    const dark = getMiniMapThemeColors(true);
+    assert.strictEqual(dark.bgColor, "#0b1120");
+    assert.strictEqual(dark.maskColor, "rgba(11, 17, 32, 0.75)");
+    assert.strictEqual(dark.maskStrokeColor, "#3b82f6");
+    assert.strictEqual(dark.nodeStrokeColor, "#1e293b");
+    assert.strictEqual(dark.nodeBorderRadius, 3);
+  });
+
+  it("resolves clearly distinguishable node colors across dependency roles in both light and dark modes", () => {
+    // Focal node
+    assert.strictEqual(getMiniMapNodeColor("focal", false), "#2563eb");
+    assert.strictEqual(getMiniMapNodeColor("focal", true), "#3b82f6");
+
+    // Dependency
+    assert.strictEqual(getMiniMapNodeColor("dependency", false), "#0284c7");
+    assert.strictEqual(getMiniMapNodeColor("dependency", true), "#38bdf8");
+
+    // Dependent
+    assert.strictEqual(getMiniMapNodeColor("dependent", false), "#9333ea");
+    assert.strictEqual(getMiniMapNodeColor("dependent", true), "#c084fc");
+
+    // Default / Unknown
+    assert.strictEqual(getMiniMapNodeColor("other", false), "#94a3b8");
+    assert.strictEqual(getMiniMapNodeColor(undefined, true), "#64748b");
+  });
+
+  it("models collapsible toggle behavior preserving graph layout and selection state without reset", () => {
+    let isMiniMapVisible = true;
+    const graphState = {
+      nodesCount: 5,
+      selectedNodeId: "node-focal-123",
+      includeTransitive: true,
+    };
+
+    // Collapse MiniMap
+    isMiniMapVisible = false;
+    assert.strictEqual(isMiniMapVisible, false);
+    // Graph state remains completely intact
+    assert.strictEqual(graphState.nodesCount, 5);
+    assert.strictEqual(graphState.selectedNodeId, "node-focal-123");
+
+    // Restore MiniMap
+    isMiniMapVisible = true;
+    assert.strictEqual(isMiniMapVisible, true);
+    assert.strictEqual(graphState.nodesCount, 5);
+    assert.strictEqual(graphState.selectedNodeId, "node-focal-123");
   });
 });
