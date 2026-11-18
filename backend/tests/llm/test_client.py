@@ -4,7 +4,15 @@ import httpx
 import pytest
 
 from app.core.config import Settings
-from app.core.exceptions import LLMError
+from app.core.exceptions import (
+    LLMConnectionError,
+    LLMError,
+    LLMResponseError,
+    LLMTimeoutError,
+    UpstreamConnectionError,
+    UpstreamResponseError,
+    UpstreamTimeoutError,
+)
 from app.llm.client import generate_chat_completion
 
 
@@ -137,11 +145,14 @@ async def test_generate_chat_completion_connection_failure_raises_llm_error(
     mock_post = AsyncMock(side_effect=httpx.ConnectError("Failed to connect"))
     monkeypatch.setattr(httpx.AsyncClient, "post", mock_post)
 
-    with pytest.raises(LLMError, match="Could not connect to Ollama"):
+    with pytest.raises(LLMConnectionError, match="Could not connect to Ollama") as exc_info:
         await generate_chat_completion(
             messages=[{"role": "user", "content": "Hi"}],
             settings=settings,
         )
+
+    assert isinstance(exc_info.value, UpstreamConnectionError)
+    assert isinstance(exc_info.value, LLMError)
 
 
 @pytest.mark.asyncio
@@ -152,11 +163,14 @@ async def test_generate_chat_completion_timeout_raises_llm_error(
     mock_post = AsyncMock(side_effect=httpx.ReadTimeout("Request timed out"))
     monkeypatch.setattr(httpx.AsyncClient, "post", mock_post)
 
-    with pytest.raises(LLMError, match="timed out"):
+    with pytest.raises(LLMTimeoutError, match="timed out") as exc_info:
         await generate_chat_completion(
             messages=[{"role": "user", "content": "Hi"}],
             settings=settings,
         )
+
+    assert isinstance(exc_info.value, UpstreamTimeoutError)
+    assert isinstance(exc_info.value, LLMError)
 
 
 @pytest.mark.asyncio
@@ -176,11 +190,14 @@ async def test_generate_chat_completion_http_status_error_raises_llm_error(
     mock_post = AsyncMock(return_value=fake_response)
     monkeypatch.setattr(httpx.AsyncClient, "post", mock_post)
 
-    with pytest.raises(LLMError, match="HTTP 500"):
+    with pytest.raises(LLMResponseError, match="HTTP 500") as exc_info:
         await generate_chat_completion(
             messages=[{"role": "user", "content": "Hi"}],
             settings=settings,
         )
+
+    assert isinstance(exc_info.value, UpstreamResponseError)
+    assert isinstance(exc_info.value, LLMError)
 
 
 @pytest.mark.asyncio
@@ -195,11 +212,14 @@ async def test_generate_chat_completion_invalid_json_raises_llm_error(
     mock_post = AsyncMock(return_value=fake_response)
     monkeypatch.setattr(httpx.AsyncClient, "post", mock_post)
 
-    with pytest.raises(LLMError, match="Invalid JSON response from Ollama"):
+    with pytest.raises(LLMResponseError, match="Invalid JSON response from Ollama") as exc_info:
         await generate_chat_completion(
             messages=[{"role": "user", "content": "Hi"}],
             settings=settings,
         )
+
+    assert isinstance(exc_info.value, UpstreamResponseError)
+    assert isinstance(exc_info.value, LLMError)
 
 
 @pytest.mark.asyncio
@@ -217,11 +237,14 @@ async def test_generate_chat_completion_missing_message_field_raises_llm_error(
     mock_post = AsyncMock(return_value=fake_response)
     monkeypatch.setattr(httpx.AsyncClient, "post", mock_post)
 
-    with pytest.raises(LLMError, match="missing 'message' field"):
+    with pytest.raises(LLMResponseError, match="missing 'message' field") as exc_info:
         await generate_chat_completion(
             messages=[{"role": "user", "content": "Hi"}],
             settings=settings,
         )
+
+    assert isinstance(exc_info.value, UpstreamResponseError)
+    assert isinstance(exc_info.value, LLMError)
 
 
 @pytest.mark.asyncio
@@ -242,7 +265,7 @@ async def test_generate_chat_completion_missing_or_invalid_content_raises_llm_er
     mock_post = AsyncMock(return_value=fake_response)
     monkeypatch.setattr(httpx.AsyncClient, "post", mock_post)
 
-    with pytest.raises(LLMError, match="missing or invalid 'content'"):
+    with pytest.raises(LLMResponseError, match="missing or invalid 'content'"):
         await generate_chat_completion(
             messages=[{"role": "user", "content": "Hi"}],
             settings=settings,
@@ -267,7 +290,7 @@ async def test_generate_chat_completion_non_string_content_raises_llm_error(
     mock_post = AsyncMock(return_value=fake_response)
     monkeypatch.setattr(httpx.AsyncClient, "post", mock_post)
 
-    with pytest.raises(LLMError, match="missing or invalid 'content'"):
+    with pytest.raises(LLMResponseError, match="missing or invalid 'content'"):
         await generate_chat_completion(
             messages=[{"role": "user", "content": "Hi"}],
             settings=settings,
@@ -298,7 +321,7 @@ async def test_generate_chat_completion_non_dict_json_raises_llm_error(
     mock_post = AsyncMock(return_value=fake_response)
     monkeypatch.setattr(httpx.AsyncClient, "post", mock_post)
 
-    with pytest.raises(LLMError, match="expected a JSON object"):
+    with pytest.raises(LLMResponseError, match="expected a JSON object"):
         await generate_chat_completion(
             messages=[{"role": "user", "content": "Hi"}],
             settings=settings,
@@ -320,7 +343,7 @@ async def test_generate_chat_completion_non_dict_message_field_raises_llm_error(
     mock_post = AsyncMock(return_value=fake_response)
     monkeypatch.setattr(httpx.AsyncClient, "post", mock_post)
 
-    with pytest.raises(LLMError, match="missing 'message' field"):
+    with pytest.raises(LLMResponseError, match="missing 'message' field"):
         await generate_chat_completion(
             messages=[{"role": "user", "content": "Hi"}],
             settings=settings,

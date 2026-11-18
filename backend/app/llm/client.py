@@ -3,7 +3,11 @@ from typing import Any
 import httpx
 
 from ..core.config import Settings
-from ..core.exceptions import LLMError
+from ..core.exceptions import (
+    LLMConnectionError,
+    LLMResponseError,
+    LLMTimeoutError,
+)
 
 _CHAT_TIMEOUT = httpx.Timeout(
     connect=5.0,
@@ -59,32 +63,34 @@ async def generate_chat_completion(
         async with httpx.AsyncClient(timeout=_CHAT_TIMEOUT) as client:
             response = await client.post(url, json=payload)
             response.raise_for_status()
-    except httpx.TimeoutException as exc:
-        raise LLMError("Ollama chat request timed out.") from exc
     except httpx.ConnectError as exc:
-        raise LLMError(f"Could not connect to Ollama at {settings.ollama_base_url}.") from exc
+        raise LLMConnectionError(
+            f"Could not connect to Ollama at {settings.ollama_base_url}."
+        ) from exc
+    except httpx.TimeoutException as exc:
+        raise LLMTimeoutError("Ollama chat request timed out.") from exc
     except httpx.HTTPStatusError as exc:
-        raise LLMError(
+        raise LLMResponseError(
             f"Ollama returned HTTP {exc.response.status_code}: {exc.response.text}"
         ) from exc
     except httpx.HTTPError as exc:
-        raise LLMError(f"HTTP error communicating with Ollama: {exc}") from exc
+        raise LLMResponseError(f"HTTP error communicating with Ollama: {exc}") from exc
 
     try:
         data = response.json()
     except Exception as exc:
-        raise LLMError("Invalid JSON response from Ollama.") from exc
+        raise LLMResponseError("Invalid JSON response from Ollama.") from exc
 
     if not isinstance(data, dict):
-        raise LLMError("Invalid response structure from Ollama: expected a JSON object.")
+        raise LLMResponseError("Invalid response structure from Ollama: expected a JSON object.")
 
     message = data.get("message")
     if not isinstance(message, dict):
-        raise LLMError("Invalid response structure from Ollama: missing 'message' field.")
+        raise LLMResponseError("Invalid response structure from Ollama: missing 'message' field.")
 
     content = message.get("content")
     if not isinstance(content, str):
-        raise LLMError(
+        raise LLMResponseError(
             "Invalid response structure from Ollama: missing or invalid 'content' in message."
         )
 

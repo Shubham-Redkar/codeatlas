@@ -6,7 +6,14 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
 from app.api.exception_handlers import register_exception_handlers
-from app.core.exceptions import CodeAtlasError, GitCloneError
+from app.core.exceptions import (
+    CodeAtlasError,
+    GitCloneError,
+    UpstreamConnectionError,
+    UpstreamResponseError,
+    UpstreamServiceError,
+    UpstreamTimeoutError,
+)
 
 
 @pytest.fixture
@@ -21,6 +28,22 @@ def app():
     @application.get("/app-error")
     async def app_error():
         raise CodeAtlasError("Repository not found")
+
+    @application.get("/upstream-connection-error")
+    async def upstream_conn_error():
+        raise UpstreamConnectionError("Failed to connect to http://secret-internal-ollama:11434")
+
+    @application.get("/upstream-timeout-error")
+    async def upstream_timeout_err():
+        raise UpstreamTimeoutError("Timed out contacting http://secret-internal-ollama:11434")
+
+    @application.get("/upstream-response-error")
+    async def upstream_resp_err():
+        raise UpstreamResponseError("HTTP 500: internal error at /api/generate")
+
+    @application.get("/upstream-generic-error")
+    async def upstream_gen_err():
+        raise UpstreamServiceError("Unknown upstream failure")
 
     @application.get("/unexpected-error")
     async def unexpected_error():
@@ -87,3 +110,61 @@ async def test_unexpected_error_handler(client: AsyncClient, caplog):
     assert "GET" in caplog.text
     assert "/unexpected-error" in caplog.text
     assert "Unexpected failure" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_upstream_connection_error_handler(client: AsyncClient, caplog):
+    with caplog.at_level(logging.WARNING):
+        response = await client.get("/upstream-connection-error")
+
+    assert response.status_code == 503
+    assert response.json() == {
+        "detail": "The AI reasoning service is currently unavailable.",
+        "code": "SERVICE_UNAVAILABLE",
+    }
+    # Sensitive URL should not leak into response
+    assert "secret-internal-ollama" not in response.text
+    # But should be logged
+    assert "secret-internal-ollama" in caplog.text
+    assert "UpstreamConnectionError" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_upstream_timeout_error_handler(client: AsyncClient, caplog):
+    with caplog.at_level(logging.WARNING):
+        response = await client.get("/upstream-timeout-error")
+
+    assert response.status_code == 504
+    assert response.json() == {
+        "detail": "The AI reasoning service timed out while processing the request.",
+        "code": "GATEWAY_TIMEOUT",
+    }
+    assert "secret-internal-ollama" not in response.text
+    assert "UpstreamTimeoutError" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_upstream_response_error_handler(client: AsyncClient, caplog):
+    with caplog.at_level(logging.WARNING):
+        response = await client.get("/upstream-response-error")
+
+    assert response.status_code == 502
+    assert response.json() == {
+        "detail": "The AI reasoning service returned an invalid or unexpected response.",
+        "code": "BAD_GATEWAY",
+    }
+    assert "internal error at /api/generate" not in response.text
+    assert "UpstreamResponseError" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_upstream_service_error_handler(client: AsyncClient, caplog):
+    with caplog.at_level(logging.WARNING):
+        response = await client.get("/upstream-generic-error")
+
+    assert response.status_code == 502
+    assert response.json() == {
+        "detail": "The AI reasoning service returned an invalid or unexpected response.",
+        "code": "BAD_GATEWAY",
+    }
+    assert "UpstreamServiceError" in caplog.text

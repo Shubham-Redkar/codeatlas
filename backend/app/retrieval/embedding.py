@@ -1,7 +1,11 @@
 import httpx
 
 from ..core.config import Settings
-from ..core.exceptions import EmbeddingError
+from ..core.exceptions import (
+    EmbeddingConnectionError,
+    EmbeddingResponseError,
+    EmbeddingTimeoutError,
+)
 
 EMBEDDING_DIMENSIONS = 1024
 
@@ -37,29 +41,31 @@ async def embed_chunks(
         async with httpx.AsyncClient(timeout=_EMBED_TIMEOUT) as client:
             response = await client.post(url, json=payload)
             response.raise_for_status()
-    except httpx.TimeoutException as exc:
-        raise EmbeddingError("Ollama embedding request timed out.") from exc
     except httpx.ConnectError as exc:
-        raise EmbeddingError(f"Could not connect to Ollama at {settings.ollama_base_url}.") from exc
+        raise EmbeddingConnectionError(
+            f"Could not connect to Ollama at {settings.ollama_base_url}."
+        ) from exc
+    except httpx.TimeoutException as exc:
+        raise EmbeddingTimeoutError("Ollama embedding request timed out.") from exc
     except httpx.HTTPStatusError as exc:
-        raise EmbeddingError(
+        raise EmbeddingResponseError(
             f"Ollama returned HTTP {exc.response.status_code}: {exc.response.text}"
         ) from exc
     except httpx.HTTPError as exc:
-        raise EmbeddingError(f"HTTP error communicating with Ollama: {exc}") from exc
+        raise EmbeddingResponseError(f"HTTP error communicating with Ollama: {exc}") from exc
 
     try:
         data = response.json()
         embeddings: list[list[float]] = data["embeddings"]
     except Exception as exc:
-        raise EmbeddingError("Invalid response structure from Ollama.") from exc
+        raise EmbeddingResponseError("Invalid response structure from Ollama.") from exc
 
     if len(embeddings) != len(contents):
-        raise EmbeddingError(f"Expected {len(contents)} embeddings, got {len(embeddings)}.")
+        raise EmbeddingResponseError(f"Expected {len(contents)} embeddings, got {len(embeddings)}.")
 
     for index, vector in enumerate(embeddings):
         if len(vector) != EMBEDDING_DIMENSIONS:
-            raise EmbeddingError(
+            raise EmbeddingResponseError(
                 f"Expected {EMBEDDING_DIMENSIONS} dimensions for embedding {index}, "
                 f"got {len(vector)}."
             )

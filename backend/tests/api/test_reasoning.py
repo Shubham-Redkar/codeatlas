@@ -7,7 +7,15 @@ from httpx import ASGITransport, AsyncClient
 
 from app.api.dependencies import get_db
 from app.api.routes import repositories
-from app.core.exceptions import EmbeddingError, LLMError
+from app.core.exceptions import (
+    CodeAtlasError,
+    EmbeddingConnectionError,
+    EmbeddingResponseError,
+    EmbeddingTimeoutError,
+    LLMConnectionError,
+    LLMResponseError,
+    LLMTimeoutError,
+)
 from app.main import app as fastapi_app
 from app.services.reasoning import ReasoningResponse, RetrievedSource
 
@@ -273,17 +281,19 @@ async def test_query_repository_unexpected_fields_returns_422(
 
 
 # ============================================================================
-# 3. Exception Handling (HTTP 400 & HTTP 500)
+# 3. Exception Handling (HTTP 400, 502, 503, 504, & 500)
 # ============================================================================
 
 
 @pytest.mark.asyncio
-async def test_query_repository_llm_error_returns_400(
+async def test_query_repository_llm_connection_error_returns_503(
     api_client: AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     repo_id = uuid4()
-    mock_answer = AsyncMock(side_effect=LLMError("Ollama chat timed out."))
+    mock_answer = AsyncMock(
+        side_effect=LLMConnectionError("Could not connect to Ollama at http://secret-ollama:11434")
+    )
     monkeypatch.setattr(repositories, "answer_code_question", mock_answer)
 
     response = await api_client.post(
@@ -291,19 +301,132 @@ async def test_query_repository_llm_error_returns_400(
         json={"query": "Valid query"},
     )
 
-    assert response.status_code == 400
+    assert response.status_code == 503
     data = response.json()
-    assert data["code"] == "CODE_ATLAS_ERROR"
-    assert "Ollama chat timed out" in data["detail"]
+    assert data["code"] == "SERVICE_UNAVAILABLE"
+    assert data["detail"] == "The AI reasoning service is currently unavailable."
+    assert "secret-ollama" not in response.text
 
 
 @pytest.mark.asyncio
-async def test_query_repository_embedding_error_returns_400(
+async def test_query_repository_llm_timeout_error_returns_504(
     api_client: AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     repo_id = uuid4()
-    mock_answer = AsyncMock(side_effect=EmbeddingError("Embedding generation failed."))
+    mock_answer = AsyncMock(side_effect=LLMTimeoutError("Ollama chat request timed out."))
+    monkeypatch.setattr(repositories, "answer_code_question", mock_answer)
+
+    response = await api_client.post(
+        f"/api/v1/repositories/{repo_id}/query",
+        json={"query": "Valid query"},
+    )
+
+    assert response.status_code == 504
+    data = response.json()
+    assert data["code"] == "GATEWAY_TIMEOUT"
+    assert data["detail"] == "The AI reasoning service timed out while processing the request."
+
+
+@pytest.mark.asyncio
+async def test_query_repository_llm_response_error_returns_502(
+    api_client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo_id = uuid4()
+    mock_answer = AsyncMock(
+        side_effect=LLMResponseError("Ollama returned HTTP 500: internal server error")
+    )
+    monkeypatch.setattr(repositories, "answer_code_question", mock_answer)
+
+    response = await api_client.post(
+        f"/api/v1/repositories/{repo_id}/query",
+        json={"query": "Valid query"},
+    )
+
+    assert response.status_code == 502
+    data = response.json()
+    assert data["code"] == "BAD_GATEWAY"
+    assert data["detail"] == "The AI reasoning service returned an invalid or unexpected response."
+    assert "internal server error" not in response.text
+
+
+@pytest.mark.asyncio
+async def test_query_repository_embedding_connection_error_returns_503(
+    api_client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo_id = uuid4()
+    mock_answer = AsyncMock(
+        side_effect=EmbeddingConnectionError(
+            "Could not connect to Ollama at http://secret-ollama:11434"
+        )
+    )
+    monkeypatch.setattr(repositories, "answer_code_question", mock_answer)
+
+    response = await api_client.post(
+        f"/api/v1/repositories/{repo_id}/query",
+        json={"query": "Valid query"},
+    )
+
+    assert response.status_code == 503
+    data = response.json()
+    assert data["code"] == "SERVICE_UNAVAILABLE"
+    assert data["detail"] == "The AI reasoning service is currently unavailable."
+    assert "secret-ollama" not in response.text
+
+
+@pytest.mark.asyncio
+async def test_query_repository_embedding_timeout_error_returns_504(
+    api_client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo_id = uuid4()
+    mock_answer = AsyncMock(
+        side_effect=EmbeddingTimeoutError("Ollama embedding request timed out.")
+    )
+    monkeypatch.setattr(repositories, "answer_code_question", mock_answer)
+
+    response = await api_client.post(
+        f"/api/v1/repositories/{repo_id}/query",
+        json={"query": "Valid query"},
+    )
+
+    assert response.status_code == 504
+    data = response.json()
+    assert data["code"] == "GATEWAY_TIMEOUT"
+    assert data["detail"] == "The AI reasoning service timed out while processing the request."
+
+
+@pytest.mark.asyncio
+async def test_query_repository_embedding_response_error_returns_502(
+    api_client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo_id = uuid4()
+    mock_answer = AsyncMock(
+        side_effect=EmbeddingResponseError("Ollama returned HTTP 500: internal server error")
+    )
+    monkeypatch.setattr(repositories, "answer_code_question", mock_answer)
+
+    response = await api_client.post(
+        f"/api/v1/repositories/{repo_id}/query",
+        json={"query": "Valid query"},
+    )
+
+    assert response.status_code == 502
+    data = response.json()
+    assert data["code"] == "BAD_GATEWAY"
+    assert data["detail"] == "The AI reasoning service returned an invalid or unexpected response."
+
+
+@pytest.mark.asyncio
+async def test_query_repository_generic_codeatlas_error_returns_400(
+    api_client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo_id = uuid4()
+    mock_answer = AsyncMock(side_effect=CodeAtlasError("Invalid repository operation"))
     monkeypatch.setattr(repositories, "answer_code_question", mock_answer)
 
     response = await api_client.post(
@@ -314,7 +437,7 @@ async def test_query_repository_embedding_error_returns_400(
     assert response.status_code == 400
     data = response.json()
     assert data["code"] == "CODE_ATLAS_ERROR"
-    assert "Embedding generation failed" in data["detail"]
+    assert data["detail"] == "Invalid repository operation"
 
 
 @pytest.mark.asyncio

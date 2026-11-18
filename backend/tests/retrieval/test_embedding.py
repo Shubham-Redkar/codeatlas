@@ -4,7 +4,15 @@ import httpx
 import pytest
 
 from app.core.config import Settings
-from app.core.exceptions import EmbeddingError
+from app.core.exceptions import (
+    EmbeddingConnectionError,
+    EmbeddingError,
+    EmbeddingResponseError,
+    EmbeddingTimeoutError,
+    UpstreamConnectionError,
+    UpstreamResponseError,
+    UpstreamTimeoutError,
+)
 from app.retrieval.embedding import embed_chunks
 
 
@@ -89,8 +97,11 @@ async def test_embed_chunks_http_error_raises_embedding_error(
     mock_post = AsyncMock(return_value=fake_response)
     monkeypatch.setattr(httpx.AsyncClient, "post", mock_post)
 
-    with pytest.raises(EmbeddingError, match="HTTP 404"):
+    with pytest.raises(EmbeddingResponseError, match="HTTP 404") as exc_info:
         await embed_chunks(contents=["def foo(): pass"], settings=settings)
+
+    assert isinstance(exc_info.value, UpstreamResponseError)
+    assert isinstance(exc_info.value, EmbeddingError)
 
 
 @pytest.mark.asyncio
@@ -101,8 +112,11 @@ async def test_embed_chunks_timeout_raises_embedding_error(
     mock_post = AsyncMock(side_effect=httpx.ReadTimeout("Request timed out"))
     monkeypatch.setattr(httpx.AsyncClient, "post", mock_post)
 
-    with pytest.raises(EmbeddingError, match="timed out"):
+    with pytest.raises(EmbeddingTimeoutError, match="timed out") as exc_info:
         await embed_chunks(contents=["def foo(): pass"], settings=settings)
+
+    assert isinstance(exc_info.value, UpstreamTimeoutError)
+    assert isinstance(exc_info.value, EmbeddingError)
 
 
 @pytest.mark.asyncio
@@ -113,8 +127,11 @@ async def test_embed_chunks_connection_error_raises_embedding_error(
     mock_post = AsyncMock(side_effect=httpx.ConnectError("Failed to connect"))
     monkeypatch.setattr(httpx.AsyncClient, "post", mock_post)
 
-    with pytest.raises(EmbeddingError, match="Could not connect to Ollama"):
+    with pytest.raises(EmbeddingConnectionError, match="Could not connect to Ollama") as exc_info:
         await embed_chunks(contents=["def foo(): pass"], settings=settings)
+
+    assert isinstance(exc_info.value, UpstreamConnectionError)
+    assert isinstance(exc_info.value, EmbeddingError)
 
 
 @pytest.mark.asyncio
@@ -132,7 +149,7 @@ async def test_embed_chunks_mismatched_count_raises_embedding_error(
     mock_post = AsyncMock(return_value=fake_response)
     monkeypatch.setattr(httpx.AsyncClient, "post", mock_post)
 
-    with pytest.raises(EmbeddingError, match="Expected 2 embeddings, got 1"):
+    with pytest.raises(EmbeddingResponseError, match="Expected 2 embeddings, got 1"):
         await embed_chunks(
             contents=["def foo(): pass", "def bar(): pass"],
             settings=settings,
@@ -154,7 +171,7 @@ async def test_embed_chunks_invalid_dimension_raises_embedding_error(
     mock_post = AsyncMock(return_value=fake_response)
     monkeypatch.setattr(httpx.AsyncClient, "post", mock_post)
 
-    with pytest.raises(EmbeddingError, match="Expected 1024 dimensions"):
+    with pytest.raises(EmbeddingResponseError, match="Expected 1024 dimensions"):
         await embed_chunks(
             contents=["def foo(): pass"],
             settings=settings,
