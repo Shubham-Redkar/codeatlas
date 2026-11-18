@@ -1,0 +1,130 @@
+from dataclasses import dataclass
+from uuid import UUID
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..core.config import Settings, get_settings
+from ..llm import DEFAULT_MAX_CONTEXT_CHARS, build_chat_messages, generate_chat_completion
+from .hybrid_search import HybridSearchResult, hybrid_search
+
+
+@dataclass(frozen=True, slots=True)
+class RetrievedSource:
+    """Provenance and metadata for a retrieved code chunk supplied to the LLM."""
+
+    file_path: str
+    start_line: int
+    end_line: int
+    language: str
+    symbol_name: str
+    symbol_kind: str
+    parent_name: str | None
+    score: float
+    rrf_score: float
+    rerank_score: float | None
+    vector_rank: int | None
+    graph_rank: int | None
+    vector_distance: float | None
+    graph_depth: int | None
+    graph_direction: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class ReasoningResponse:
+    """The result of answering a question about a repository using LLM reasoning."""
+
+    answer: str
+    sources: list[RetrievedSource]
+
+
+def _to_retrieved_source(result: HybridSearchResult) -> RetrievedSource:
+    """Convert a HybridSearchResult to a decoupled, typed RetrievedSource."""
+    chunk = result.chunk
+    return RetrievedSource(
+        file_path=chunk.file_path,
+        start_line=chunk.start_line,
+        end_line=chunk.end_line,
+        language=chunk.language,
+        symbol_name=chunk.symbol_name,
+        symbol_kind=chunk.symbol_kind,
+        parent_name=chunk.parent_name,
+        score=result.score,
+        rrf_score=result.rrf_score,
+        rerank_score=result.rerank_score,
+        vector_rank=result.vector_rank,
+        graph_rank=result.graph_rank,
+        vector_distance=result.vector_distance,
+        graph_depth=result.graph_depth,
+        graph_direction=result.graph_direction,
+    )
+
+
+async def answer_code_question(
+    session: AsyncSession,
+    repository_id: UUID,
+    query: str,
+    limit: int = 10,
+    max_context_chars: int = DEFAULT_MAX_CONTEXT_CHARS,
+    temperature: float = 0.0,
+    settings: Settings | None = None,
+) -> ReasoningResponse:
+    """Answer a user question about a repository using hybrid retrieval and LLM reasoning.
+
+    Orchestrates:
+    1. Hybrid code retrieval (vector + graph + code-aware reranking).
+    2. Prompt construction with bounded character context budget.
+    3. Ollama chat completion text generation.
+
+    Args:
+        session: Active async database session.
+        repository_id: Repository UUID to query.
+        query: Non-empty user question string.
+        limit: Number of hybrid search results to retrieve (1-100). Defaults to 10.
+        max_context_chars: Maximum character budget for context chunks. Defaults to 16,000.
+        temperature: LLM sampling temperature. Defaults to 0.0 (deterministic).
+        settings: Optional application settings; loaded from environment if omitted.
+
+    Returns:
+        ReasoningResponse containing the generated answer and retrieved source provenance.
+
+    Raises:
+        ValueError: If query or parameters are invalid.
+        EmbeddingError: If embedding generation fails.
+        LLMError: If LLM communication or response validation fails.
+    """
+    if not query or not query.strip():
+        raise ValueError("query cannot be empty or whitespace-only.")
+
+    clean_query = query.strip()
+    app_settings = settings or get_settings()
+
+    # 1. Hybrid Retrieval
+    retrieval_results = await hybrid_search(
+        session=session,
+        repository_id=repository_id,
+        query=clean_query,
+        limit=limit,
+        settings=app_settings,
+    )
+
+    # 2. Prompt Construction
+    messages = build_chat_messages(
+        query=clean_query,
+        results=retrieval_results,
+        max_context_chars=max_context_chars,
+    )
+
+    # 3. LLM Generation
+    answer = await generate_chat_completion(
+        messages=messages,
+        settings=app_settings,
+        temperature=temperature,
+    )
+
+    # 4. Construct Response Contract
+    sources = [_to_retrieved_source(res) for res in retrieval_results]
+
+    return ReasoningResponse(
+        answer=answer,
+        sources=sources,
+    )
