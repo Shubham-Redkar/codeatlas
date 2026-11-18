@@ -12,10 +12,15 @@ from ...schemas.reasoning import (
 )
 from ...schemas.repositories import (
     RepositoryCreateRequest,
+    RepositoryFileContentResponse,
     RepositoryFileItemResponse,
     RepositoryResponse,
 )
-from ...services import answer_code_question, ingest_repository
+from ...services import (
+    answer_code_question,
+    get_repository_file_content,
+    ingest_repository,
+)
 from ..dependencies import SessionDep
 
 router = APIRouter(
@@ -46,6 +51,7 @@ async def create_repository(
         url=HttpUrl(repository.url),
         branch=repository.branch,
         file_count=file_count,
+        commit_sha=getattr(repository, "commit_sha", None),
     )
 
 
@@ -80,6 +86,20 @@ async def list_repository_files(
         )
         for file in files
     ]
+
+
+@router.get(
+    "/{repository_id}/files/{file_id}/content",
+    response_model=RepositoryFileContentResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def get_repository_file_content_scoped(
+    repository_id: UUID,
+    file_id: UUID,
+    session: SessionDep,
+) -> RepositoryFileContentResponse:
+    """Return raw source code content for an indexed repository file."""
+    return await get_repository_file_content(session, file_id)
 
 
 @router.post(

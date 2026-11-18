@@ -44,6 +44,14 @@ class Settings(BaseSettings):
         )
     )
 
+    github_token: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "github_token",
+            "GITHUB_TOKEN",
+        ),
+    )
+
     model_config = SettingsConfigDict(
         env_file=(BACKEND_DIR / ".env"),
         env_file_encoding="utf-8",

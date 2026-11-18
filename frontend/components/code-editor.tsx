@@ -31,6 +31,7 @@ export interface CodeEditorProps {
   theme?: "vs-dark" | "vs" | "light";
   placeholderHeading?: string;
   placeholderMessage?: string;
+  isLoading?: boolean;
   onNavigateToReasoning?: () => void;
   onNavigateToRepositories?: () => void;
   className?: string;
@@ -44,6 +45,7 @@ export function CodeEditor({
   theme,
   placeholderHeading = "No Source File Selected",
   placeholderMessage = "Your repository has been indexed for code intelligence, but complete source file viewing is not currently exposed through the backend API.",
+  isLoading = false,
   onNavigateToReasoning,
   onNavigateToRepositories,
   className = "",
@@ -100,6 +102,25 @@ export function CodeEditor({
           onMount={() => setIsEditorReady(true)}
         />
       </div>
+
+      {/* Loading overlay when source content is being retrieved */}
+      {isLoading && (
+        <div
+          className={`absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 backdrop-blur-xs transition-colors select-none ${
+            isDarkTheme ? "bg-[#1e1e1e]/85" : "bg-[#ffffff]/85"
+          }`}
+        >
+          <Loader2 className="h-7 w-7 animate-spin text-primary" />
+          <div className="text-center space-y-1">
+            <p className="text-xs font-mono font-medium text-foreground">
+              Retrieving verified source code...
+            </p>
+            <p className="text-[11px] text-muted-foreground font-mono">
+              Fetching from repository commit via CodeAtlas backend
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Professional IDE empty-state placeholder overlay when no code content is available */}
       {showPlaceholder && isEditorReady && (

@@ -15,6 +15,7 @@ const ACTIVE_REPO = {
   url: "https://github.com/Shubham-Redkar/pulseops",
   branch: "main",
   file_count: 131,
+  commit_sha: "c9d286c72c5bbde1cf8f14f33956e5f676dc8bc2",
   status: "completed",
   created_at: new Date().toISOString(),
   updated_at: new Date().toISOString(),
@@ -41,7 +42,7 @@ async function navigateTo(page, sectionTitle) {
 }
 
 async function runVerification() {
-  console.log("Starting browser verification with Playwright...");
+  console.log("Starting comprehensive browser verification with Playwright...");
   const browser = await chromium.launch({ headless: true });
 
   const viewports = [
@@ -66,97 +67,121 @@ async function runVerification() {
   await page.goto("http://localhost:3000", { waitUntil: "networkidle" });
   await page.waitForTimeout(1000);
 
-  // Navigate to Code Explorer
+  // --- Step 1: Navigate to Code Explorer ---
   console.log("Navigating to Code Explorer...");
   await navigateTo(page, "Code Explorer");
+  await page.waitForTimeout(1500);
 
-  // Measure editor container dimensions
-  const editorContainer = page.locator(".monaco-editor, [data-slot='card']").first();
-  await editorContainer.waitFor({ state: "visible" });
-  const editorBox = await editorContainer.boundingBox();
-  console.log("Code Explorer editor element bounding box:", editorBox);
+  // Filter for README.md and click it
+  console.log("Selecting README.md in Code Explorer...");
+  const fileSearchInput = page.locator('input[placeholder*="Filter files"]');
+  await fileSearchInput.fill("README");
+  await page.waitForTimeout(300);
 
-  // Take Code Explorer screenshot
+  const readmeBtn = page.locator('button:has-text("README.md")').first();
+  await readmeBtn.waitFor({ state: "visible" });
+  await readmeBtn.click();
+
+  // Wait for source content to load in Monaco Editor
+  console.log("Waiting for README.md source code to appear in Monaco...");
+  const monacoEditor = page.locator(".monaco-editor");
+  await monacoEditor.waitFor({ state: "visible" });
+  await page.waitForTimeout(2500);
+
+  const editorTextReadme = await monacoEditor.innerText();
+  console.log("Monaco loaded README sample text:", editorTextReadme.slice(0, 100));
+
   await page.screenshot({
-    path: path.join(SCREENSHOTS_DIR, "code-explorer-desktop-1920x1080.png"),
-    fullPage: false,
+    path: path.join(SCREENSHOTS_DIR, "code-explorer-readme-source.png"),
   });
 
-  // Navigate to Dependency Graph
+  // Now filter for Python file: auth_service.py
+  console.log("Selecting app/services/auth_service.py in Code Explorer...");
+  await fileSearchInput.fill("auth_service");
+  await page.waitForTimeout(300);
+
+  const authFileBtn = page.locator('button:has-text("auth_service.py")').first();
+  await authFileBtn.waitFor({ state: "visible" });
+  await authFileBtn.click();
+  await page.waitForTimeout(2500);
+
+  const editorTextAuth = await monacoEditor.innerText();
+  console.log("Monaco loaded Python sample text:", editorTextAuth.slice(0, 100));
+
+  await page.screenshot({
+    path: path.join(SCREENSHOTS_DIR, "code-explorer-python-source.png"),
+  });
+
+  // --- Step 2: Navigate to Dependency Graph ---
   console.log("Navigating to Dependency Graph...");
   await navigateTo(page, "Dependency Graph");
+  await page.waitForTimeout(1000);
 
-  // Click file selector button to open dropdown
-  console.log("Opening file selector dropdown...");
   const triggerBtn = page.locator("#file-select-btn");
   await triggerBtn.waitFor({ state: "visible" });
-  const triggerBoxBefore = await triggerBtn.boundingBox();
-  console.log("Trigger button bounding box:", triggerBoxBefore);
-
+  const triggerBox = await triggerBtn.boundingBox();
   await triggerBtn.click();
-  await page.waitForTimeout(400);
+  await page.waitForTimeout(300);
 
   const popover = page.locator('[role="listbox"]');
   await popover.waitFor({ state: "visible" });
   const popoverBox = await popover.boundingBox();
-  console.log("Popover bounding box immediately on open:", popoverBox);
 
-  if (triggerBoxBefore && popoverBox) {
-    console.log(`Popover top: ${popoverBox.y}, Trigger bottom: ${triggerBoxBefore.y + triggerBoxBefore.height}`);
-    console.log(`Vertical gap: ${popoverBox.y - (triggerBoxBefore.y + triggerBoxBefore.height)}px`);
-    console.log(`Popover left: ${popoverBox.x}, Trigger left: ${triggerBoxBefore.x}`);
+  if (triggerBox && popoverBox) {
+    console.log(`Dropdown gap: ${popoverBox.y - (triggerBox.y + triggerBox.height)}px`);
+    console.log(`Dropdown left diff: ${popoverBox.x - triggerBox.x}px`);
   }
 
-  await page.screenshot({
-    path: path.join(SCREENSHOTS_DIR, "dependency-graph-dropdown-desktop-1920x1080.png"),
-  });
-
-  // Type in filter input
-  console.log("Filtering files by 'auth'...");
+  // Filter and select auth_service.py
   const filterInput = popover.locator('input[placeholder*="Filter files"]');
   await filterInput.fill("auth");
-  await page.waitForTimeout(400);
+  await page.waitForTimeout(300);
 
-  await page.screenshot({
-    path: path.join(SCREENSHOTS_DIR, "dependency-graph-filter-auth.png"),
-  });
-
-  // Select the auth file
   const authOption = popover.locator('button:has-text("auth_service.py")').first();
   if (await authOption.count() > 0) {
     await authOption.click();
-    await page.waitForTimeout(400);
-
-    // Click Load Graph
-    console.log("Loading graph for selected file...");
+    await page.waitForTimeout(300);
     await page.click('button:has-text("Load Graph")');
     await page.waitForTimeout(2000);
-
-    await page.screenshot({
-      path: path.join(SCREENSHOTS_DIR, "dependency-graph-loaded-desktop-1920x1080.png"),
-    });
   }
 
-  // Toggle Theme to Dark
-  console.log("Toggling theme...");
+  await page.screenshot({
+    path: path.join(SCREENSHOTS_DIR, "dependency-graph-source-verified.png"),
+  });
+
+  // --- Step 3: Navigate to Hybrid Reasoning ---
+  console.log("Navigating to Hybrid Reasoning...");
+  await navigateTo(page, "Hybrid Reasoning");
+  await page.waitForTimeout(1000);
+
+  await page.screenshot({
+    path: path.join(SCREENSHOTS_DIR, "hybrid-reasoning-verified.png"),
+  });
+
+  // --- Step 4: Toggle Dark Mode ---
+  console.log("Toggling theme to dark mode...");
   const allBtns = await page.locator("header button").all();
   for (const b of allBtns) {
     const html = await b.innerHTML();
     if (html.includes("lucide-sun") || html.includes("lucide-moon")) {
       await b.click();
-      await page.waitForTimeout(600);
+      await page.waitForTimeout(500);
       break;
     }
   }
 
+  // Navigate back to Code Explorer in Dark Mode
+  await navigateTo(page, "Code Explorer");
+  await page.waitForTimeout(1500);
+
   await page.screenshot({
-    path: path.join(SCREENSHOTS_DIR, "dependency-graph-darkmode-1920x1080.png"),
+    path: path.join(SCREENSHOTS_DIR, "code-explorer-darkmode-source.png"),
   });
 
   await page.close();
   await recordContext.close();
 
-  // 2. Test other viewports
+  // --- Step 5: Test Remaining Viewports ---
   for (const vp of viewports.slice(1)) {
     console.log(`\n--- Testing ${vp.name} (${vp.width}x${vp.height}) ---`);
     const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height } });
@@ -170,26 +195,23 @@ async function runVerification() {
 
     // Code Explorer
     await navigateTo(p, "Code Explorer");
+    await p.waitForTimeout(1200);
+
     await p.screenshot({
       path: path.join(SCREENSHOTS_DIR, `code-explorer-${vp.name}.png`),
     });
 
     // Dependency Graph
     await navigateTo(p, "Dependency Graph");
+    await p.waitForTimeout(600);
 
     const btn = p.locator("#file-select-btn");
     await btn.waitFor({ state: "visible" });
     await btn.click();
     await p.waitForTimeout(400);
 
-    const drop = p.locator('[role="listbox"]');
-    if ((await drop.count()) > 0) {
-      const dBox = await drop.boundingBox();
-      console.log(`[${vp.name}] Dropdown box:`, dBox);
-    }
-
     await p.screenshot({
-      path: path.join(SCREENSHOTS_DIR, `dependency-graph-dropdown-${vp.name}.png`),
+      path: path.join(SCREENSHOTS_DIR, `dependency-graph-${vp.name}.png`),
     });
 
     await ctx.close();

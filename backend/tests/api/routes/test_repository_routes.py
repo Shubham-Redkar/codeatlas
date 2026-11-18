@@ -143,6 +143,7 @@ async def test_create_repository_endpoint_success(
         "url": "https://github.com/example/example-repo",
         "branch": "main",
         "file_count": 12,
+        "commit_sha": None,
     }
 
     mock_ingest.assert_awaited_once()
@@ -246,4 +247,3 @@ async def test_list_repository_files_endpoint_not_found(
     response = await api_client.get(f"/api/v1/repositories/{repo_id}/files")
     assert response.status_code == 404
     assert response.json() == {"detail": "Repository not found."}
-

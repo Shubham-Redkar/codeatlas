@@ -157,7 +157,6 @@ async def test_replace_symbol_relationships_deduplicates_calls_on_different_line
     assert persisted[0].line == 2
 
 
-
 @pytest.mark.asyncio
 async def test_get_repository_symbol_relationships(
     db_session: AsyncSession,

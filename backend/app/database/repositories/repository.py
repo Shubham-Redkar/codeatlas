@@ -11,6 +11,7 @@ async def create_repository(
     name: str,
     url: str,
     branch: str,
+    commit_sha: str | None = None,
 ) -> Repository:
     """
     Create a repository record.
@@ -19,6 +20,7 @@ async def create_repository(
         name=name,
         url=url,
         branch=branch,
+        commit_sha=commit_sha,
     )
 
     session.add(repository)
@@ -34,8 +36,5 @@ async def get_repository(
     """
     Get a repository by ID.
     """
-    result = await session.execute(
-        select(Repository).where(Repository.id == repository_id)
-    )
+    result = await session.execute(select(Repository).where(Repository.id == repository_id))
     return result.scalar_one_or_none()
-

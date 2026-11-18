@@ -66,4 +66,3 @@ def get_node_end_line(node: Node) -> int:
     triggering the use-after-free bug in tree-sitter C extension's `.row` property.
     """
     return node.end_point[0] + 1
-

@@ -82,6 +82,12 @@ class RepositoryResponse(BaseModel):
         examples=[128],
     )
 
+    commit_sha: str | None = Field(
+        default=None,
+        description="Exact commit SHA indexed for the repository.",
+        examples=["c9d286c72c5bbde1cf8f14f33956e5f676dc8bc2"],
+    )
+
 
 class RepositoryFileItemResponse(BaseModel):
     """Response schema representing an indexed file in a repository."""
@@ -111,3 +117,48 @@ class RepositoryFileItemResponse(BaseModel):
         description="File size in bytes.",
     )
 
+
+class RepositoryFileContentResponse(BaseModel):
+    """Response schema representing the source code content of a repository file."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+        str_strip_whitespace=False,
+    )
+
+    file_id: UUID = Field(
+        description="Unique identifier of the repository file.",
+    )
+
+    repository_id: UUID = Field(
+        description="Unique identifier of the owning repository.",
+    )
+
+    path: str = Field(
+        min_length=1,
+        description="Repository-relative path of the file.",
+    )
+
+    language: str | None = Field(
+        default=None,
+        description="Detected programming language.",
+    )
+
+    size_bytes: int = Field(
+        ge=0,
+        description="File size in bytes.",
+    )
+
+    content: str = Field(
+        description="Raw text content of the file.",
+    )
+
+    encoding: str = Field(
+        default="utf-8",
+        description="Character encoding of source content.",
+    )
+
+    commit_sha: str | None = Field(
+        default=None,
+        description="Resolved commit SHA or branch reference used for content retrieval.",
+    )

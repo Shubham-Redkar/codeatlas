@@ -3,7 +3,8 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, status
 
 from ...schemas.dependency_graph import FileDependencyResponse
-from ...services import get_file_dependency_details
+from ...schemas.repositories import RepositoryFileContentResponse
+from ...services import get_file_dependency_details, get_repository_file_content
 from ..dependencies import SessionDep
 
 router = APIRouter(
@@ -43,3 +44,16 @@ async def get_file_dependencies(
         dependents=[item.path for item in details["dependents"]],
         transitive_dependents=[item.path for item in details["transitive_dependents"]],
     )
+
+
+@router.get(
+    "/{file_id}/content",
+    response_model=RepositoryFileContentResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def get_file_content(
+    file_id: UUID,
+    session: SessionDep,
+) -> RepositoryFileContentResponse:
+    """Return raw verified source code content for a repository file."""
+    return await get_repository_file_content(session, file_id)

@@ -7,6 +7,7 @@ import {
   getFileDependencies,
   getHealth,
   getReadiness,
+  getRepositoryFileContent,
   getRepositoryFiles,
   getRootServiceInfo,
   queryRepository,
@@ -117,6 +118,21 @@ describe("API Client", () => {
     });
     await getFileDependencies("file-123");
     assert.strictEqual(lastUrl, "/api/backend/api/v1/repositories/files/file-123/dependencies");
+    assert.strictEqual(lastOptions?.method, "GET");
+
+    // GET /api/v1/repositories/files/{file_id}/content
+    mockFetchSuccess({
+      file_id: "file-123",
+      repository_id: "repo-123",
+      path: "src/main.py",
+      language: "python",
+      size_bytes: 100,
+      content: "print('hello')",
+      encoding: "utf-8",
+      commit_sha: "abcd123",
+    });
+    await getRepositoryFileContent("file-123");
+    assert.strictEqual(lastUrl, "/api/backend/api/v1/repositories/files/file-123/content");
     assert.strictEqual(lastOptions?.method, "GET");
 
     // POST /api/v1/repositories/{repository_id}/query

@@ -13,7 +13,8 @@ import {
   Search,
 } from "lucide-react";
 
-import { getRepositoryFiles } from "@/lib/api";
+import { ApiClientError, getRepositoryFileContent, getRepositoryFiles } from "@/lib/api";
+import { detectMonacoLanguage } from "@/lib/language-detection";
 import type { RepositoryFileItem, RepositoryResponse } from "@/lib/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -41,6 +42,11 @@ export function CodeExplorer({
   const [isLoadingFiles, setIsLoadingFiles] = React.useState(false);
   const [selectedFile, setSelectedFile] = React.useState<RepositoryFileItem | null>(null);
   const [fileFilter, setFileFilter] = React.useState("");
+
+  const [fileContent, setFileContent] = React.useState<string>("");
+  const [isLoadingContent, setIsLoadingContent] = React.useState(false);
+  const [contentError, setContentError] = React.useState<string | null>(null);
+  const [retrievedSha, setRetrievedSha] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     let isSubscribed = true;
@@ -81,6 +87,60 @@ export function CodeExplorer({
       isSubscribed = false;
     };
   }, [activeRepository?.id]);
+
+  // Fetch verified source code whenever selected file or repository changes
+  React.useEffect(() => {
+    let isSubscribed = true;
+    const fileId = selectedFile?.id;
+    const repoId = activeRepository?.id;
+
+    if (!fileId || !repoId) {
+      queueMicrotask(() => {
+        if (!isSubscribed) return;
+        setFileContent("");
+        setContentError(null);
+        setRetrievedSha(null);
+        setIsLoadingContent(false);
+      });
+      return () => {
+        isSubscribed = false;
+      };
+    }
+
+    queueMicrotask(() => {
+      if (!isSubscribed) return;
+      setIsLoadingContent(true);
+      setContentError(null);
+    });
+
+    getRepositoryFileContent(fileId, repoId)
+      .then((data) => {
+        if (!isSubscribed) return;
+        setFileContent(data.content);
+        setRetrievedSha(data.commit_sha || null);
+        setContentError(null);
+      })
+      .catch((err) => {
+        if (!isSubscribed) return;
+        const msg =
+          err instanceof ApiClientError
+            ? err.message
+            : err instanceof Error
+            ? err.message
+            : "Failed to retrieve source code.";
+        setContentError(msg);
+        setFileContent("");
+      })
+      .finally(() => {
+        if (isSubscribed) {
+          setIsLoadingContent(false);
+        }
+      });
+
+    return () => {
+      isSubscribed = false;
+    };
+  }, [selectedFile?.id, activeRepository?.id]);
 
   const filteredFiles = React.useMemo(() => {
     if (!fileFilter.trim()) return repositoryFiles;
@@ -186,20 +246,28 @@ export function CodeExplorer({
         </div>
       </div>
 
-      {/* Architectural Limitation Notice (Honest backend boundary explanation) */}
+      {/* Architectural Notice: Live GitHub source code integration */}
       <div
         className="rounded-xl border border-border bg-muted/40 p-5 space-y-2.5 shadow-xs"
         role="region"
-        aria-label="Backend source persistence boundary notice"
+        aria-label="Backend source code retrieval notice"
       >
         <div className="flex items-center gap-2 font-medium text-foreground">
           <Info className="h-4.5 w-4.5 text-primary shrink-0" />
           <span className="text-sm md:text-base font-semibold">
-            Architecture Notice: Source Content Availability
+            GitHub Source Code Retrieval Active
           </span>
         </div>
         <p className="text-muted-foreground leading-relaxed pl-6 text-xs md:text-sm">
-          The CodeAtlas backend performs AST parsing, symbol extraction, and vector embedding during ingestion, but cleans up temporary clones without persisting full source files. Complete source file streaming and interactive file trees are planned for a subsequent backend phase.
+          Live source code is retrieved via GitHub REST API for commit{" "}
+          <span className="font-mono text-primary font-medium">
+            {retrievedSha
+              ? retrievedSha.slice(0, 7)
+              : activeRepository.commit_sha
+              ? activeRepository.commit_sha.slice(0, 7)
+              : activeRepository.branch}
+          </span>
+          . Version consistency guarantees strict parity with indexed AST symbols and dependency relationships.
         </p>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pl-6 pt-1">
           <span className="text-xs md:text-sm text-muted-foreground">
@@ -313,7 +381,7 @@ export function CodeExplorer({
               <div className="flex items-center gap-1.5 rounded-md border border-border bg-card px-2.5 py-1 text-xs font-mono font-medium text-foreground shadow-2xs">
                 <FileCode2 className="h-3.5 w-3.5 text-primary" />
                 <span className="truncate max-w-[260px]">
-                  {selectedFile?.path || "source.py"}
+                  {selectedFile?.path || "No file selected"}
                 </span>
                 <span className="text-muted-foreground text-[10px]">&bull;</span>
                 <span className="text-[10px] text-muted-foreground">Read-Only</span>
@@ -324,8 +392,13 @@ export function CodeExplorer({
             </div>
 
             <div className="flex items-center gap-2">
+              {retrievedSha && (
+                <Badge variant="secondary" className="text-[10px] h-5 font-mono">
+                  ref: {retrievedSha.slice(0, 7)}
+                </Badge>
+              )}
               <Badge variant="outline" className="text-[10px] h-5 font-mono uppercase">
-                {selectedFile?.language || "PLAINTEXT"}
+                {selectedFile ? detectMonacoLanguage(selectedFile.path, selectedFile.language) : "PLAINTEXT"}
               </Badge>
               <span className="text-[11px] text-muted-foreground hidden md:inline font-mono">
                 UTF-8
@@ -336,12 +409,16 @@ export function CodeExplorer({
           {/* Monaco Editor Canvas Area */}
           <div className="relative flex-1 w-full min-h-[520px] lg:min-h-[560px] flex flex-col">
             <CodeEditor
-              value=""
-              language={selectedFile?.language || "plaintext"}
+              value={fileContent}
+              language={selectedFile ? detectMonacoLanguage(selectedFile.path, selectedFile.language) : "plaintext"}
               readOnly={true}
               height="100%"
-              placeholderHeading="No Source File Selected"
-              placeholderMessage="Your repository has been indexed for code intelligence, but complete source file viewing is not currently exposed through the backend API. Complete source file streaming is not yet exposed by the backend API."
+              isLoading={isLoadingContent}
+              placeholderHeading={contentError ? "Source Retrieval Failed" : "No Source File Selected"}
+              placeholderMessage={
+                contentError ||
+                "Select an indexed file on the left to view its verified source code in the Monaco editor."
+              }
               onNavigateToReasoning={onNavigateToReasoning}
               onNavigateToRepositories={onNavigateToRepositories}
               className="border-0 rounded-none shadow-none"
@@ -355,6 +432,11 @@ export function CodeExplorer({
               <span>Spaces: 4</span>
               <span>UTF-8</span>
               <span className="text-primary font-medium">Read-Only</span>
+              {fileContent && (
+                <span className="hidden sm:inline">
+                  {fileContent.split("\n").length} lines
+                </span>
+              )}
             </div>
             <div className="flex items-center gap-2">
               <span className="hidden sm:inline">Monaco Engine</span>

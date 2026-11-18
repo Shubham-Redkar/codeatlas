@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert";
 
 import type { RepositoryResponse } from "./types/repository.ts";
+import { detectMonacoLanguage } from "./language-detection.ts";
 
 /**
  * Controller modeling Code Explorer workspace states and editor configuration.
@@ -104,6 +105,20 @@ describe("Code Explorer Workspace State", () => {
     assert.strictEqual(options.automaticLayout, true);
     assert.strictEqual(options.fontSize, 13);
     assert.strictEqual(options.minimap.enabled, false);
+  });
+
+  it("detects programming language accurately across extensions and database hints", () => {
+    assert.strictEqual(detectMonacoLanguage("app/main.py"), "python");
+    assert.strictEqual(detectMonacoLanguage("README.md"), "markdown");
+    assert.strictEqual(detectMonacoLanguage("package.json"), "json");
+    assert.strictEqual(detectMonacoLanguage("Dockerfile"), "dockerfile");
+    assert.strictEqual(detectMonacoLanguage("Makefile"), "makefile");
+    assert.strictEqual(detectMonacoLanguage("src/index.ts"), "typescript");
+    assert.strictEqual(detectMonacoLanguage("src/app.tsx"), "typescript");
+    assert.strictEqual(detectMonacoLanguage("scripts/build.sh"), "shell");
+    assert.strictEqual(detectMonacoLanguage("config.yaml"), "yaml");
+    assert.strictEqual(detectMonacoLanguage("file.unknown", "python"), "python");
+    assert.strictEqual(detectMonacoLanguage(".dockerignore"), "plaintext");
   });
 });
 

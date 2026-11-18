@@ -7,6 +7,7 @@ import type {
   HealthResponse,
   ReadinessResponse,
   RepositoryCreateRequest,
+  RepositoryFileContentResponse,
   RepositoryFileItem,
   RepositoryResponse,
   RootServiceResponse,
@@ -203,6 +204,27 @@ export async function getRepositoryFiles(
   return requestJson<RepositoryFileItem[]>(
     "GET",
     `/api/v1/repositories/${encodeURIComponent(repositoryId)}/files`,
+    undefined,
+    options
+  );
+}
+
+/**
+ * Retrieve verified raw source code content for a repository file.
+ * GET /api/v1/repositories/files/{file_id}/content
+ */
+export async function getRepositoryFileContent(
+  fileId: string,
+  repositoryId?: string,
+  options?: RequestOptions
+): Promise<RepositoryFileContentResponse> {
+  const path = repositoryId
+    ? `/api/v1/repositories/${encodeURIComponent(repositoryId)}/files/${encodeURIComponent(fileId)}/content`
+    : `/api/v1/repositories/files/${encodeURIComponent(fileId)}/content`;
+
+  return requestJson<RepositoryFileContentResponse>(
+    "GET",
+    path,
     undefined,
     options
   );

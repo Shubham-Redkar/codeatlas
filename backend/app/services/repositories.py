@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..core.exceptions import GitCloneError
 from ..database.models import Repository
 from ..database.repositories import create_repository
-from ..ingestion import FileChangeType, clone_repository
+from ..ingestion import FileChangeType, clone_repository, get_repository_commit_sha
 from .indexing import index_repository
 
 
@@ -54,12 +54,22 @@ async def ingest_repository(
             repository_path,
         )
 
+        commit_sha: str | None = None
+        try:
+            commit_sha = await get_repository_commit_sha(
+                repository_path,
+            )
+        except Exception:
+            # Commit SHA extraction is non-blocking if git metadata is minimal
+            commit_sha = None
+
         async with session.begin():
             repository = await create_repository(
                 session=session,
                 name=repository_name,
                 url=url,
                 branch=actual_branch,
+                commit_sha=commit_sha,
             )
 
         changes = await index_repository(

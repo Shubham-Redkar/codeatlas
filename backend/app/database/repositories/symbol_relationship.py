@@ -33,7 +33,8 @@ async def replace_symbol_relationships(
     for source_id, target_id, kind, line in relationships:
         if source_id in source_symbol_ids and source_id != target_id:
             key = (source_id, target_id, kind)
-            if key not in edges or (line is not None and (edges[key] is None or line < edges[key])):
+            prev = edges.get(key)
+            if key not in edges or (line is not None and (prev is None or line < prev)):
                 edges[key] = line
 
     session.add_all(
