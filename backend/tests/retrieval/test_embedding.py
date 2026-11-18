@@ -17,6 +17,7 @@ def settings() -> Settings:
         database_url="postgresql+asyncpg://user:pass@localhost:5432/test",
         ollama_base_url="http://localhost:11434",
         ollama_embedding_model="qwen3-embedding:0.6b",
+        ollama_llm_model="qwen2.5-coder:7b",
     )
 
 

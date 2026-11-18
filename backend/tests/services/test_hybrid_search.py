@@ -420,6 +420,7 @@ async def test_hybrid_search_custom_settings_used() -> None:
         database_url="postgresql+asyncpg://localhost/codeatlas",
         ollama_base_url="http://custom:11434",
         ollama_embedding_model="custom-model",
+        ollama_llm_model="custom-llm-model",
     )
 
     mock_embed = AsyncMock(return_value=[[0.1] * 1024])

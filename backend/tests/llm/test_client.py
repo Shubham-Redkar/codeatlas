@@ -331,10 +331,28 @@ def test_settings_ollama_llm_model_env_override(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("OLLAMA_LLM_MODEL", "custom-coder:14b")
-    settings = Settings(
+    settings = Settings(  # pyright: ignore[reportCallIssue]
         app_name="Test",
         environment="testing",
         log_level="INFO",
         database_url="postgresql+asyncpg://user:pass@localhost:5432/test",
+        ollama_base_url="http://localhost:11434",
+        ollama_embedding_model="qwen3-embedding:0.6b",
     )
     assert settings.ollama_llm_model == "custom-coder:14b"
+
+
+def test_settings_ollama_aliases_from_env(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("OLLAMA_LLM_API_KEY", "custom-from-api-key:7b")
+    monkeypatch.setenv("OLLAMA_EMBEDDING_API_KEY", "custom-embed-from-api-key:0.6b")
+    settings = Settings(  # pyright: ignore[reportCallIssue]
+        app_name="Test",
+        environment="testing",
+        log_level="INFO",
+        database_url="postgresql+asyncpg://user:pass@localhost:5432/test",
+        ollama_base_url="http://localhost:11434",
+    )
+    assert settings.ollama_llm_model == "custom-from-api-key:7b"
+    assert settings.ollama_embedding_model == "custom-embed-from-api-key:0.6b"
