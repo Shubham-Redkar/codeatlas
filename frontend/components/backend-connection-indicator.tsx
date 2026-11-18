@@ -79,14 +79,13 @@ export function BackendConnectionIndicator({
 
   return (
     <div
-      className={`flex items-center gap-1.5 rounded-full border border-border bg-muted/40 px-2.5 py-1 text-xs text-muted-foreground shadow-2xs select-none ${className}`}
+      className={`flex items-center gap-1.5 rounded-full border border-border/80 bg-muted/40 px-2.5 py-1 text-xs text-muted-foreground shadow-2xs select-none transition-colors ${className}`}
       title={config.tooltip}
       role="status"
       aria-label={`Backend connection status: ${config.fullLabel}`}
     >
       <span className={config.dotClass} aria-hidden="true" />
-      <span className="font-medium text-[11px] sm:text-xs">
-        <span className="hidden sm:inline">{config.prefix}</span>
+      <span className="font-medium text-xs">
         {config.label}
       </span>
     </div>

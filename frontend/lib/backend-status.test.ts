@@ -7,27 +7,27 @@ import {
 } from "./backend-status.ts";
 
 describe("Backend Connection Status Configuration", () => {
-  it("provides user-friendly 'Backend Connected' state with green indicator", () => {
+  it("provides refined 'Connected' state with green indicator and healthy tooltip", () => {
     const config = getBackendStatusConfig("connected");
     assert.strictEqual(config.status, "connected");
-    assert.strictEqual(config.fullLabel, "Backend Connected");
+    assert.strictEqual(config.fullLabel, "Connected");
     assert.strictEqual(config.label, "Connected");
-    assert.strictEqual(config.prefix, "Backend ");
+    assert.strictEqual(config.prefix, "");
     assert(config.dotClass.includes("bg-emerald-500"));
-    assert(config.tooltip.includes("operational"));
+    assert.strictEqual(config.tooltip, "Backend connection is healthy");
     // Ensure no internal implementation/routing paths are present
     assert.strictEqual(config.fullLabel.includes("/api/backend"), false);
     assert.strictEqual(config.tooltip.includes("/api/backend"), false);
   });
 
-  it("provides subtle 'Offline' state with muted neutral indicator when unavailable", () => {
+  it("provides subtle 'Offline' state with muted red indicator when unavailable", () => {
     const config = getBackendStatusConfig("disconnected");
     assert.strictEqual(config.status, "disconnected");
     assert.strictEqual(config.fullLabel, "Offline");
     assert.strictEqual(config.label, "Offline");
     assert.strictEqual(config.prefix, "");
-    assert(config.dotClass.includes("bg-neutral-400") || config.dotClass.includes("bg-muted-foreground"));
-    assert(config.tooltip.includes("unreachable"));
+    assert(config.dotClass.includes("bg-rose-500") || config.dotClass.includes("bg-rose-400"));
+    assert(config.tooltip.includes("offline"));
     // Ensure no internal implementation/routing paths are present
     assert.strictEqual(config.fullLabel.includes("/api/backend"), false);
     assert.strictEqual(config.tooltip.includes("/api/backend"), false);

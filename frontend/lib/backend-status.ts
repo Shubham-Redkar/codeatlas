@@ -24,11 +24,11 @@ export function getBackendStatusConfig(
     case "connected":
       return {
         status: "connected",
-        prefix: "Backend ",
+        prefix: "",
         label: "Connected",
-        fullLabel: "Backend Connected",
+        fullLabel: "Connected",
         dotClass: "h-2 w-2 rounded-full bg-emerald-500 shrink-0",
-        tooltip: "Backend API service is operational and reachable.",
+        tooltip: "Backend connection is healthy",
       };
     case "disconnected":
       return {
@@ -36,8 +36,8 @@ export function getBackendStatusConfig(
         prefix: "",
         label: "Offline",
         fullLabel: "Offline",
-        dotClass: "h-2 w-2 rounded-full bg-neutral-400 dark:bg-neutral-500 shrink-0",
-        tooltip: "Backend service is unreachable. Verify the backend server is running.",
+        dotClass: "h-2 w-2 rounded-full bg-rose-500/80 dark:bg-rose-400/80 shrink-0",
+        tooltip: "Backend connection is offline. Verify backend service is running.",
       };
     case "connecting":
     default:
@@ -46,8 +46,8 @@ export function getBackendStatusConfig(
         prefix: "",
         label: "Connecting...",
         fullLabel: "Connecting...",
-        dotClass: "h-2 w-2 rounded-full bg-amber-500 animate-pulse shrink-0",
-        tooltip: "Checking connectivity to backend API service...",
+        dotClass: "h-2 w-2 rounded-full bg-amber-500/80 animate-pulse shrink-0",
+        tooltip: "Checking backend connection...",
       };
   }
 }
