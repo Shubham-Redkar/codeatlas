@@ -18,6 +18,7 @@ import type { RepositoryResponse } from "@/lib/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "./theme-toggle";
+import { BackendConnectionIndicator } from "./backend-connection-indicator";
 import { SidebarNav } from "./sidebar-nav";
 import { RepositoryIngestionForm } from "./repository-ingestion-form";
 import { ReasoningInterface } from "./reasoning-interface";
@@ -115,13 +116,7 @@ export function WorkspaceShell() {
           {/* Right: Actions, Backend Health Indicator & Theme Toggle */}
           <div className="flex items-center gap-2.5">
             {/* Backend connectivity indicator */}
-            <div className="flex items-center gap-1.5 rounded-full border border-border bg-muted/40 px-2.5 py-1 text-xs text-muted-foreground shadow-2xs">
-              <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-              <span className="hidden sm:inline font-mono text-[11px]">
-                /api/backend
-              </span>
-              <span className="sm:hidden text-[11px]">Online</span>
-            </div>
+            <BackendConnectionIndicator />
 
             {/* Exactly One Dark/Light Theme Toggle */}
             <ThemeToggle />
