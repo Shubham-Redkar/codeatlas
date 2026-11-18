@@ -463,76 +463,84 @@ export function RepositoryIngestionForm({
       </div>
 
       {/* Right Column: Platform Architecture & Capabilities Onboarding Guide */}
-      <div className="lg:col-span-5 space-y-3">
-        <div className="space-y-0.5">
-          <h3 className="text-sm md:text-base font-bold tracking-tight text-foreground flex items-center gap-2">
-            <Layers className="h-4 w-4 text-primary" />
+      <div className="lg:col-span-5 space-y-4">
+        <div className="space-y-1.5">
+          <h3 className="text-base font-bold tracking-tight text-foreground flex items-center gap-2">
+            <Layers className="h-4.5 w-4.5 text-primary" />
             CodeAtlas Intelligence Engine
           </h3>
-          <p className="text-xs md:text-sm text-muted-foreground leading-normal">
+          <p className="text-xs md:text-sm text-muted-foreground leading-relaxed">
             Deterministic code intelligence and verified reasoning pipeline for software repositories.
           </p>
         </div>
 
-        <div className="grid grid-cols-1 gap-2.5">
+        <div className="grid grid-cols-1 gap-4">
           {/* Capability 1: AST Symbols */}
-          <div className="rounded-xl border border-border bg-card/60 py-2.5 px-3.5 space-y-1.5 shadow-2xs">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-6 w-6 items-center justify-center rounded-md bg-blue-500/10 text-primary shrink-0">
-                <Code2 className="h-3.5 w-3.5" />
+          <div className="rounded-xl border border-border bg-card/60 p-4 shadow-2xs">
+            <div className="flex items-start gap-3">
+              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-500/10 text-primary shrink-0 mt-0.5">
+                <Code2 className="h-4 w-4" />
               </div>
-              <h4 className="text-sm font-semibold text-foreground">
-                1. AST Symbol &amp; Definition Indexing
-              </h4>
+              <div className="space-y-1 flex-1 min-w-0">
+                <h4 className="text-sm font-semibold text-foreground tracking-tight">
+                  1. AST Symbol &amp; Definition Indexing
+                </h4>
+                <p className="text-xs md:text-sm text-muted-foreground leading-relaxed">
+                  Tree-sitter parses function signatures, class boundaries, and symbol declarations into structured database records.
+                </p>
+              </div>
             </div>
-            <p className="text-xs md:text-sm text-muted-foreground leading-normal pl-8.5">
-              Tree-sitter extracts function signatures, class boundaries, and symbol declarations into structured database records.
-            </p>
           </div>
 
           {/* Capability 2: Dependency Topologies */}
-          <div className="rounded-xl border border-border bg-card/60 py-2.5 px-3.5 space-y-1.5 shadow-2xs">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-6 w-6 items-center justify-center rounded-md bg-sky-500/10 text-sky-500 shrink-0">
-                <Network className="h-3.5 w-3.5" />
+          <div className="rounded-xl border border-border bg-card/60 p-4 shadow-2xs">
+            <div className="flex items-start gap-3">
+              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-sky-500/10 text-sky-500 shrink-0 mt-0.5">
+                <Network className="h-4 w-4" />
               </div>
-              <h4 className="text-sm font-semibold text-foreground">
-                2. Cross-File Dependency Topologies
-              </h4>
+              <div className="space-y-1 flex-1 min-w-0">
+                <h4 className="text-sm font-semibold text-foreground tracking-tight">
+                  2. Cross-File Dependency Topologies
+                </h4>
+                <p className="text-xs md:text-sm text-muted-foreground leading-relaxed">
+                  Maps import declarations and module references to build direct and transitive dependency graphs for impact analysis.
+                </p>
+              </div>
             </div>
-            <p className="text-xs md:text-sm text-muted-foreground leading-normal pl-8.5">
-              Analyzes import declarations and module references to establish direct and transitive dependency graphs for impact analysis.
-            </p>
           </div>
 
           {/* Capability 3: Vector & Graph Retrieval */}
-          <div className="rounded-xl border border-border bg-card/60 py-2.5 px-3.5 space-y-1.5 shadow-2xs">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-6 w-6 items-center justify-center rounded-md bg-purple-500/10 text-purple-500 shrink-0">
-                <Search className="h-3.5 w-3.5" />
+          <div className="rounded-xl border border-border bg-card/60 p-4 shadow-2xs">
+            <div className="flex items-start gap-3">
+              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-purple-500/10 text-purple-500 shrink-0 mt-0.5">
+                <Search className="h-4 w-4" />
               </div>
-              <h4 className="text-sm font-semibold text-foreground">
-                3. Hybrid Semantic Vector &amp; Graph Retrieval
-              </h4>
+              <div className="space-y-1 flex-1 min-w-0">
+                <h4 className="text-sm font-semibold text-foreground tracking-tight">
+                  3. Hybrid Semantic Vector &amp; Graph Retrieval
+                </h4>
+                <p className="text-xs md:text-sm text-muted-foreground leading-relaxed">
+                  Combines dense vector embeddings with symbol graph expansion using Reciprocal Rank Fusion (RRF) for relevant context retrieval.
+                </p>
+              </div>
             </div>
-            <p className="text-xs md:text-sm text-muted-foreground leading-normal pl-8.5">
-              Combines dense vector embeddings with symbol graph expansion via Reciprocal Rank Fusion (RRF) for relevant context retrieval.
-            </p>
           </div>
 
           {/* Capability 4: Verified Citations */}
-          <div className="rounded-xl border border-border bg-card/60 py-2.5 px-3.5 space-y-1.5 shadow-2xs">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-6 w-6 items-center justify-center rounded-md bg-emerald-500/10 text-emerald-500 shrink-0">
-                <ShieldCheck className="h-3.5 w-3.5" />
+          <div className="rounded-xl border border-border bg-card/60 p-4 shadow-2xs">
+            <div className="flex items-start gap-3">
+              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-500 shrink-0 mt-0.5">
+                <ShieldCheck className="h-4 w-4" />
               </div>
-              <h4 className="text-sm font-semibold text-foreground">
-                4. Deterministic Evidence Citation Validation
-              </h4>
+              <div className="space-y-1 flex-1 min-w-0">
+                <h4 className="text-sm font-semibold text-foreground tracking-tight">
+                  4. Deterministic Evidence Citation Validation
+                </h4>
+                <p className="text-xs md:text-sm text-muted-foreground leading-relaxed">
+                  Validates LLM citations against actual retrieved source chunk line boundaries to guarantee verifiable, hallucination-free answers.
+                </p>
+              </div>
             </div>
-            <p className="text-xs md:text-sm text-muted-foreground leading-normal pl-8.5">
-              Cross-checks generated answer citations against actual retrieved source chunk line boundaries to prevent hallucinations.
-            </p>
           </div>
         </div>
       </div>
