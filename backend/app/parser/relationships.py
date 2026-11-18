@@ -4,6 +4,7 @@ from enum import StrEnum
 from tree_sitter import Node
 
 from ..core.exceptions import UnsupportedLanguageError
+from .tree_sitter import get_node_start_line
 
 
 class RelationshipKind(StrEnum):
@@ -115,7 +116,7 @@ def extract_relationships(
                         source=parent_symbol,
                         target=callee,
                         kind=RelationshipKind.CALLS,
-                        line=current.start_point.row + 1,
+                        line=get_node_start_line(current),
                     )
                 )
 

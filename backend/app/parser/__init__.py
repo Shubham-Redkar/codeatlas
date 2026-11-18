@@ -14,6 +14,8 @@ from .symbols import (
 from .tree_sitter import (
     SupportedLanguage,
     create_parser,
+    get_node_end_line,
+    get_node_start_line,
     parse_source,
 )
 
@@ -30,5 +32,7 @@ __all__ = [
     "SupportedLanguage",
     "UnsupportedLanguageError",
     "create_parser",
+    "get_node_end_line",
+    "get_node_start_line",
     "parse_source",
 ]

@@ -29,11 +29,12 @@ async def replace_symbol_relationships(
             )
         )
 
-    edges = {
-        (source_id, target_id, kind, line)
-        for source_id, target_id, kind, line in relationships
-        if source_id in source_symbol_ids and source_id != target_id
-    }
+    edges: dict[tuple[UUID, UUID, str], int | None] = {}
+    for source_id, target_id, kind, line in relationships:
+        if source_id in source_symbol_ids and source_id != target_id:
+            key = (source_id, target_id, kind)
+            if key not in edges or (line is not None and (edges[key] is None or line < edges[key])):
+                edges[key] = line
 
     session.add_all(
         SymbolRelationship(
@@ -42,7 +43,7 @@ async def replace_symbol_relationships(
             kind=kind,
             line=line,
         )
-        for source_id, target_id, kind, line in edges
+        for (source_id, target_id, kind), line in edges.items()
     )
     await session.flush()
 

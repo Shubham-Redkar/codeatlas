@@ -3,7 +3,7 @@ from enum import StrEnum
 import tree_sitter_javascript
 import tree_sitter_python
 import tree_sitter_typescript
-from tree_sitter import Language, Parser, Tree
+from tree_sitter import Language, Node, Parser, Tree
 
 from ..core.exceptions import UnsupportedLanguageError
 
@@ -48,3 +48,22 @@ def parse_source(
     parser = create_parser(language)
 
     return parser.parse(source)
+
+
+def get_node_start_line(node: Node) -> int:
+    """Return 1-based start line of a Tree-sitter Node.
+
+    Uses tuple indexing `node.start_point[0]` to safely retrieve the row without
+    triggering the use-after-free bug in tree-sitter C extension's `.row` property.
+    """
+    return node.start_point[0] + 1
+
+
+def get_node_end_line(node: Node) -> int:
+    """Return 1-based end line of a Tree-sitter Node.
+
+    Uses tuple indexing `node.end_point[0]` to safely retrieve the row without
+    triggering the use-after-free bug in tree-sitter C extension's `.row` property.
+    """
+    return node.end_point[0] + 1
+

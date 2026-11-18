@@ -1,3 +1,6 @@
+from uuid import UUID
+
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models.repository import Repository
@@ -22,3 +25,17 @@ async def create_repository(
     await session.flush()
 
     return repository
+
+
+async def get_repository(
+    session: AsyncSession,
+    repository_id: UUID,
+) -> Repository | None:
+    """
+    Get a repository by ID.
+    """
+    result = await session.execute(
+        select(Repository).where(Repository.id == repository_id)
+    )
+    return result.scalar_one_or_none()
+

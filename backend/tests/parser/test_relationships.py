@@ -297,3 +297,20 @@ function findUser(id: number): User {
         ("getUser", "findUser", 4),
         ("findUser", "loadUser", 9),
     ]
+
+
+def test_extract_relationships_large_file_beyond_256_lines() -> None:
+    lines = ["# line\n"] * 300
+    lines.append("def caller_fn():\n")
+    lines.append("    callee_fn()\n")
+    source = "".join(lines).encode("utf-8")
+
+    tree = parse_source(source, SupportedLanguage.PYTHON)
+    ast = extract_ast(tree)
+    relationships = extract_relationships(ast, SupportedLanguage.PYTHON)
+
+    calls = [r for r in relationships if r.kind == RelationshipKind.CALLS]
+    assert len(calls) == 1
+    assert calls[0].source == "caller_fn"
+    assert calls[0].target == "callee_fn"
+    assert calls[0].line == 302

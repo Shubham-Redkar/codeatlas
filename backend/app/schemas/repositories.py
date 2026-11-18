@@ -81,3 +81,33 @@ class RepositoryResponse(BaseModel):
         description="Number of files indexed in the repository.",
         examples=[128],
     )
+
+
+class RepositoryFileItemResponse(BaseModel):
+    """Response schema representing an indexed file in a repository."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+        str_strip_whitespace=True,
+    )
+
+    id: UUID = Field(
+        description="Unique identifier of the repository file.",
+    )
+
+    path: str = Field(
+        min_length=1,
+        description="Repository-relative path of the file.",
+    )
+
+    language: str | None = Field(
+        default=None,
+        description="Detected programming language.",
+    )
+
+    size_bytes: int = Field(
+        default=0,
+        ge=0,
+        description="File size in bytes.",
+    )
+

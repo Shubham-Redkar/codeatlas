@@ -14,11 +14,12 @@ from .file_dependency import (
     get_repository_files_by_paths,
     replace_file_dependencies,
 )
-from .repository import create_repository
+from .repository import create_repository, get_repository
 from .repository_file import (
     create_repository_file,
     delete_repository_file,
     get_indexed_files,
+    get_repository_files,
     update_repository_file,
 )
 from .symbol import get_repository_symbols, replace_symbols
@@ -35,6 +36,8 @@ __all__ = [
     "get_file_dependencies",
     "get_file_dependents",
     "get_indexed_files",
+    "get_repository",
+    "get_repository_files",
     "get_repository_code_chunks",
     "get_repository_code_chunks_by_ids",
     "get_repository_dependencies",

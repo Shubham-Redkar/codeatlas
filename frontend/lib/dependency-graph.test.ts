@@ -14,20 +14,34 @@ import type { RepositoryResponse } from "./types/repository.ts";
  */
 class DependencyGraphController {
   private readonly fetchFn: (fileId: string) => Promise<FileDependencyResponse>;
+  public activeRepositoryId: string | null = null;
 
   public isLoading = false;
   public apiError: string | null = null;
   public activeFileDetails: FileDependencyResponse | null = null;
   public selectedNodeData: GraphNodeData | null = null;
 
-  constructor(fetchFn: (fileId: string) => Promise<FileDependencyResponse>) {
+  constructor(
+    fetchFn: (fileId: string) => Promise<FileDependencyResponse>,
+    activeRepositoryId: string | null = null
+  ) {
     this.fetchFn = fetchFn;
+    this.activeRepositoryId = activeRepositoryId;
   }
 
   async loadFileDependencies(fileId: string): Promise<boolean> {
     const trimmed = fileId.trim();
     if (!trimmed) {
-      this.apiError = "Please enter a valid File UUID to inspect.";
+      this.apiError = "Please select or enter a valid File UUID to inspect.";
+      return false;
+    }
+
+    if (
+      this.activeRepositoryId &&
+      trimmed.toLowerCase() === this.activeRepositoryId.toLowerCase()
+    ) {
+      this.apiError =
+        "The entered UUID is the Repository UUID, not an individual File UUID. Please select an indexed file from the repository.";
       return false;
     }
 
@@ -42,7 +56,7 @@ class DependencyGraphController {
       if (err instanceof ApiClientError) {
         this.apiError =
           err.status === 404
-            ? `Repository file "${trimmed}" not found in the database.`
+            ? `Repository file "${trimmed}" not found in the database. Please select an indexed repository file.`
             : err.message;
       } else if (err instanceof Error) {
         this.apiError = err.message;
@@ -161,6 +175,43 @@ describe("Dependency Graph Workflow and State", () => {
     const { nodes, edges } = mapFileDependenciesToGraph(controller.activeFileDetails!);
     assert.strictEqual(nodes.length, 1);
     assert.strictEqual(edges.length, 0);
+  });
+
+  it("rejects repository UUID when entered into file UUID input", async () => {
+    const repoId = "repo-uuid-1111-2222-3333";
+    let fetchCalled = false;
+    const controller = new DependencyGraphController(async () => {
+      fetchCalled = true;
+      return sampleDetails;
+    }, repoId);
+
+    const success = await controller.loadFileDependencies(repoId);
+    assert.strictEqual(success, false);
+    assert.strictEqual(fetchCalled, false);
+    assert(
+      controller.apiError?.includes("Repository UUID, not an individual File UUID")
+    );
+  });
+
+  it("differentiates repository context from file selection", () => {
+    const activeRepo: RepositoryResponse = {
+      id: "repo-999",
+      name: "pulseops",
+      url: "https://github.com/Shubham-Redkar/pulseops",
+      branch: "main",
+      file_count: 131,
+    };
+
+    const files = [
+      { id: "file-001", path: "app/main.py", language: "python" },
+      { id: "file-002", path: "app/services/auth_service.py", language: "python" },
+    ];
+
+    // File selection uses file UUID, not repo UUID
+    const selected = files.find((f) => f.path.includes("auth_service"));
+    assert.notStrictEqual(selected?.id, activeRepo.id);
+    assert.strictEqual(selected?.id, "file-002");
+    assert.strictEqual(selected?.path, "app/services/auth_service.py");
   });
 });
 

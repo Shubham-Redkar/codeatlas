@@ -27,6 +27,21 @@ async def get_indexed_files(
     return {row.path: row.content_hash for row in result}
 
 
+async def get_repository_files(
+    session: AsyncSession,
+    repository_id: UUID,
+) -> list[RepositoryFile]:
+    """
+    Get all repository files for a repository ordered by path.
+    """
+    result = await session.execute(
+        select(RepositoryFile)
+        .where(RepositoryFile.repository_id == repository_id)
+        .order_by(RepositoryFile.path)
+    )
+    return list(result.scalars().all())
+
+
 async def _get_repository_file(
     session: AsyncSession,
     repository_id: UUID,

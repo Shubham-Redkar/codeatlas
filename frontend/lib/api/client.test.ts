@@ -7,6 +7,7 @@ import {
   getFileDependencies,
   getHealth,
   getReadiness,
+  getRepositoryFiles,
   getRootServiceInfo,
   queryRepository,
 } from "./client.ts";
@@ -96,6 +97,14 @@ describe("API Client", () => {
     await createRepository({ url: "https://github.com/example/repo", branch: "main" });
     assert.strictEqual(lastUrl, "/api/backend/api/v1/repositories");
     assert.strictEqual(lastOptions?.method, "POST");
+
+    // GET /api/v1/repositories/{repository_id}/files
+    mockFetchSuccess([
+      { id: "file-123", path: "src/main.py", language: "python", size_bytes: 100 },
+    ]);
+    await getRepositoryFiles("repo-123");
+    assert.strictEqual(lastUrl, "/api/backend/api/v1/repositories/repo-123/files");
+    assert.strictEqual(lastOptions?.method, "GET");
 
     // GET /api/v1/repositories/files/{file_id}/dependencies
     mockFetchSuccess({

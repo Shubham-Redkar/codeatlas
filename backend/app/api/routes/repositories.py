@@ -1,8 +1,9 @@
 from uuid import UUID
 
-from fastapi import APIRouter, status
+from fastapi import APIRouter, HTTPException, status
 from pydantic import HttpUrl
 
+from ...database.repositories import get_repository, get_repository_files
 from ...schemas.reasoning import (
     CodeQueryRequest,
     CodeQueryResponse,
@@ -11,6 +12,7 @@ from ...schemas.reasoning import (
 )
 from ...schemas.repositories import (
     RepositoryCreateRequest,
+    RepositoryFileItemResponse,
     RepositoryResponse,
 )
 from ...services import answer_code_question, ingest_repository
@@ -45,6 +47,39 @@ async def create_repository(
         branch=repository.branch,
         file_count=file_count,
     )
+
+
+@router.get(
+    "/{repository_id}/files",
+    response_model=list[RepositoryFileItemResponse],
+    status_code=status.HTTP_200_OK,
+)
+async def list_repository_files(
+    repository_id: UUID,
+    session: SessionDep,
+) -> list[RepositoryFileItemResponse]:
+    """Return all indexed files for a repository."""
+    repository = await get_repository(session, repository_id)
+    if repository is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Repository not found.",
+        )
+
+    files = await get_repository_files(
+        session=session,
+        repository_id=repository_id,
+    )
+
+    return [
+        RepositoryFileItemResponse(
+            id=file.id,
+            path=file.path,
+            language=file.language,
+            size_bytes=file.size_bytes,
+        )
+        for file in files
+    ]
 
 
 @router.post(

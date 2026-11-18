@@ -4,6 +4,7 @@ from enum import StrEnum
 from tree_sitter import Node
 
 from ..core.exceptions import UnsupportedLanguageError
+from .tree_sitter import get_node_end_line, get_node_start_line
 
 
 class SymbolKind(StrEnum):
@@ -228,8 +229,8 @@ def extract_symbols(
                         kind=SymbolKind.FUNCTION,
                         start_byte=value_node.start_byte,
                         end_byte=value_node.end_byte,
-                        start_line=value_node.start_point.row + 1,
-                        end_line=value_node.end_point.row + 1,
+                        start_line=get_node_start_line(value_node),
+                        end_line=get_node_end_line(value_node),
                         parameters=_extract_parameters(value_node, language),
                         return_type=_extract_return_type(value_node, language),
                         parent_name=parent_class,
@@ -251,8 +252,8 @@ def extract_symbols(
                         kind=kind,
                         start_byte=current.start_byte,
                         end_byte=current.end_byte,
-                        start_line=current.start_point.row + 1,
-                        end_line=current.end_point.row + 1,
+                        start_line=get_node_start_line(current),
+                        end_line=get_node_end_line(current),
                         parameters=(
                             _extract_parameters(
                                 current,

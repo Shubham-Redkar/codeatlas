@@ -201,3 +201,49 @@ async def test_create_repository_endpoint_git_clone_failure(
     }
 
     mock_ingest.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_list_repository_files_endpoint_success(
+    api_client,
+    monkeypatch,
+):
+    """Returns HTTP 200 with list of repository files."""
+    repo_id = UUID("12345678-1234-5678-1234-567812345678")
+    file_id = UUID("87654321-4321-8765-4321-876543210987")
+    mock_repo = SimpleNamespace(id=repo_id, name="example")
+    mock_file = SimpleNamespace(
+        id=file_id,
+        path="app/main.py",
+        language="python",
+        size_bytes=1024,
+    )
+
+    monkeypatch.setattr(repositories, "get_repository", AsyncMock(return_value=mock_repo))
+    monkeypatch.setattr(repositories, "get_repository_files", AsyncMock(return_value=[mock_file]))
+
+    response = await api_client.get(f"/api/v1/repositories/{repo_id}/files")
+    assert response.status_code == 200
+    assert response.json() == [
+        {
+            "id": str(file_id),
+            "path": "app/main.py",
+            "language": "python",
+            "size_bytes": 1024,
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_list_repository_files_endpoint_not_found(
+    api_client,
+    monkeypatch,
+):
+    """Returns HTTP 404 when repository does not exist."""
+    repo_id = UUID("12345678-1234-5678-1234-567812345678")
+    monkeypatch.setattr(repositories, "get_repository", AsyncMock(return_value=None))
+
+    response = await api_client.get(f"/api/v1/repositories/{repo_id}/files")
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Repository not found."}
+

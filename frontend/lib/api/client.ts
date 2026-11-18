@@ -7,6 +7,7 @@ import type {
   HealthResponse,
   ReadinessResponse,
   RepositoryCreateRequest,
+  RepositoryFileItem,
   RepositoryResponse,
   RootServiceResponse,
 } from "../types";
@@ -187,6 +188,22 @@ export async function createRepository(
     "POST",
     "/api/v1/repositories",
     request,
+    options
+  );
+}
+
+/**
+ * List all indexed files for a repository.
+ * GET /api/v1/repositories/{repository_id}/files
+ */
+export async function getRepositoryFiles(
+  repositoryId: string,
+  options?: RequestOptions
+): Promise<RepositoryFileItem[]> {
+  return requestJson<RepositoryFileItem[]>(
+    "GET",
+    `/api/v1/repositories/${encodeURIComponent(repositoryId)}/files`,
+    undefined,
     options
   );
 }

@@ -16,7 +16,10 @@ import "@xyflow/react/dist/style.css";
 
 import {
   AlertCircle,
+  Check,
+  ChevronDown,
   FileCode2,
+  FileText,
   FolderGit2,
   GitBranch,
   GitFork,
@@ -25,15 +28,20 @@ import {
   RotateCcw,
   Search,
   Sparkles,
+  X,
 } from "lucide-react";
 
-import { getFileDependencies } from "@/lib/api";
+import { getFileDependencies, getRepositoryFiles } from "@/lib/api";
 import { ApiClientError } from "@/lib/api/client";
 import {
   mapFileDependenciesToGraph,
   type GraphNodeData,
 } from "@/lib/graph-mapping";
-import type { FileDependencyResponse, RepositoryResponse } from "@/lib/types";
+import type {
+  FileDependencyResponse,
+  RepositoryFileItem,
+  RepositoryResponse,
+} from "@/lib/types";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -61,8 +69,18 @@ export function DependencyGraph({
   const { theme } = useTheme();
   const isDark = theme === "dark";
 
+  const [repositoryFiles, setRepositoryFiles] = React.useState<RepositoryFileItem[]>([]);
+  const [isLoadingFiles, setIsLoadingFiles] = React.useState(false);
+  const [filesLoadError, setFilesLoadError] = React.useState<string | null>(null);
+
+  const [selectedFile, setSelectedFile] = React.useState<RepositoryFileItem | null>(null);
+  const [fileSearchQuery, setFileSearchQuery] = React.useState("");
+  const [isDropdownOpen, setIsDropdownOpen] = React.useState(false);
+  const dropdownRef = React.useRef<HTMLDivElement>(null);
+
   const [fileIdInput, setFileIdInput] = React.useState("");
   const [includeTransitive, setIncludeTransitive] = React.useState(false);
+  const [showManualInput, setShowManualInput] = React.useState(false);
 
   const [isLoading, setIsLoading] = React.useState(false);
   const [apiError, setApiError] = React.useState<string | null>(null);
@@ -71,6 +89,61 @@ export function DependencyGraph({
 
   const [selectedNodeData, setSelectedNodeData] =
     React.useState<GraphNodeData | null>(null);
+
+  // Close file selector dropdown when clicking outside
+  React.useEffect(() => {
+    const handleOutsideClick = (event: MouseEvent) => {
+      if (
+        dropdownRef.current &&
+        !dropdownRef.current.contains(event.target as Element)
+      ) {
+        setIsDropdownOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, []);
+
+  // Fetch repository files when activeRepository changes
+  React.useEffect(() => {
+    if (!activeRepository?.id) {
+      setRepositoryFiles([]);
+      setSelectedFile(null);
+      setActiveFileDetails(null);
+      return;
+    }
+
+    let isSubscribed = true;
+    setIsLoadingFiles(true);
+    setFilesLoadError(null);
+
+    getRepositoryFiles(activeRepository.id)
+      .then((data) => {
+        if (!isSubscribed) return;
+        setRepositoryFiles(data);
+      })
+      .catch((err: unknown) => {
+        if (!isSubscribed) return;
+        setFilesLoadError(
+          err instanceof Error ? err.message : "Failed to load repository files."
+        );
+      })
+      .finally(() => {
+        if (isSubscribed) setIsLoadingFiles(false);
+      });
+
+    return () => {
+      isSubscribed = false;
+    };
+  }, [activeRepository?.id]);
+
+  const filteredFiles = React.useMemo(() => {
+    if (!fileSearchQuery.trim()) return repositoryFiles;
+    const q = fileSearchQuery.toLowerCase();
+    return repositoryFiles.filter(
+      (f) => f.path.toLowerCase().includes(q) || f.id.toLowerCase().includes(q)
+    );
+  }, [repositoryFiles, fileSearchQuery]);
 
   // Derive React Flow nodes and edges purely from activeFileDetails, includeTransitive, and theme
   const { nodes, edges } = React.useMemo(() => {
@@ -148,12 +221,27 @@ export function DependencyGraph({
     return { nodes: formattedNodes, edges: formattedEdges };
   }, [activeFileDetails, includeTransitive, isDark]);
 
-  const handleFetchFileDependencies = async (e?: React.FormEvent) => {
+  const handleFetchFileDependencies = async (
+    e?: React.FormEvent,
+    overrideId?: string
+  ) => {
     if (e) e.preventDefault();
 
-    const trimmed = fileIdInput.trim();
+    const targetId = overrideId !== undefined ? overrideId : fileIdInput;
+    const trimmed = targetId.trim();
     if (!trimmed) {
-      setApiError("Please enter a valid File UUID to inspect.");
+      setApiError("Please select an indexed repository file to inspect its dependency graph.");
+      return;
+    }
+
+    // Explicit UUID validation: Never send repository UUID to file dependencies endpoint!
+    if (
+      activeRepository &&
+      trimmed.toLowerCase() === activeRepository.id.toLowerCase()
+    ) {
+      setApiError(
+        `"${trimmed}" is the Repository UUID, not an individual File UUID. Please select an indexed file from the dropdown or enter an individual File UUID.`
+      );
       return;
     }
 
@@ -164,11 +252,21 @@ export function DependencyGraph({
     try {
       const result = await getFileDependencies(trimmed);
       setActiveFileDetails(result);
+
+      // Match selected file in loaded repository files list
+      const matched = repositoryFiles.find(
+        (f) =>
+          f.id.toLowerCase() === trimmed.toLowerCase() ||
+          f.path === result.path
+      );
+      if (matched) {
+        setSelectedFile(matched);
+      }
     } catch (err: unknown) {
       if (err instanceof ApiClientError) {
         setApiError(
           err.status === 404
-            ? `Repository file "${trimmed}" not found in the database.`
+            ? `Repository file "${trimmed}" not found in the database. Please select an indexed repository file.`
             : err.message
         );
       } else if (err instanceof Error) {
@@ -180,6 +278,14 @@ export function DependencyGraph({
     } finally {
       setIsLoading(false);
     }
+  };
+
+  const handleSelectFile = (file: RepositoryFileItem) => {
+    setSelectedFile(file);
+    setFileIdInput(file.id);
+    setIsDropdownOpen(false);
+    setFileSearchQuery("");
+    handleFetchFileDependencies(undefined, file.id);
   };
 
   const handleNodeClick: NodeMouseHandler = (_, node) => {
@@ -315,68 +421,213 @@ export function DependencyGraph({
 
       {/* File Dependency Inspection Bar */}
       <Card className="shadow-card hover:shadow-hover hover:border-border/80 transition-all duration-200">
-        <CardContent className="pt-4 pb-4">
+        <CardContent className="pt-4 pb-4 space-y-3.5">
           <form
-            onSubmit={handleFetchFileDependencies}
-            className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4"
+            onSubmit={(e) => handleFetchFileDependencies(e)}
+            className="flex flex-col gap-3"
           >
-            <div className="flex-1 flex flex-col sm:flex-row sm:items-center gap-2.5">
-              <label
-                htmlFor="file-uuid-input"
-                className="text-sm font-medium text-foreground whitespace-nowrap"
-              >
-                Inspect File UUID:
-              </label>
-              <Input
-                id="file-uuid-input"
-                name="fileId"
-                placeholder="e.g. 550e8400-e29b-41d4-a716-446655440000"
-                value={fileIdInput}
-                onChange={(e) => {
-                  setFileIdInput(e.target.value);
-                  if (apiError) setApiError(null);
-                }}
-                disabled={isLoading}
-                className="h-10 text-sm font-mono w-full sm:max-w-md"
-              />
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              {/* Left: File Selector / Search Dropdown */}
+              <div className="flex-1 flex flex-col sm:flex-row sm:items-center gap-2.5">
+                <label
+                  htmlFor="file-select-btn"
+                  className="text-sm font-medium text-foreground whitespace-nowrap flex items-center gap-1.5"
+                >
+                  <FileCode2 className="h-4 w-4 text-primary" />
+                  Select File:
+                </label>
+
+                {/* Dropdown Container */}
+                <div className="relative flex-1 sm:max-w-md" ref={dropdownRef}>
+                  <button
+                    type="button"
+                    id="file-select-btn"
+                    onClick={() => setIsDropdownOpen((prev) => !prev)}
+                    disabled={isLoadingFiles || repositoryFiles.length === 0}
+                    className="w-full flex items-center justify-between rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground shadow-2xs hover:bg-muted/30 focus:outline-none focus:ring-1 focus:ring-ring disabled:opacity-50"
+                  >
+                    <span className="truncate font-mono text-xs">
+                      {selectedFile ? (
+                        selectedFile.path
+                      ) : isLoadingFiles ? (
+                        "Loading indexed repository files..."
+                      ) : repositoryFiles.length > 0 ? (
+                        `Choose an indexed file (${repositoryFiles.length} available)...`
+                      ) : (
+                        "No indexed files available"
+                      )}
+                    </span>
+                    <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground ml-2" />
+                  </button>
+
+                  {/* Dropdown Popover */}
+                  {isDropdownOpen && (
+                    <div className="absolute top-full left-0 mt-1 w-full rounded-md border border-border bg-card shadow-lg z-50 p-2 space-y-2 max-h-72 flex flex-col">
+                      <div className="relative">
+                        <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-2.5" />
+                        <Input
+                          placeholder="Filter files (e.g. auth, alert, .py)..."
+                          value={fileSearchQuery}
+                          onChange={(e) => setFileSearchQuery(e.target.value)}
+                          className="h-8 pl-8 text-xs font-mono"
+                          autoFocus
+                        />
+                      </div>
+
+                      <div className="overflow-y-auto flex-1 divide-y divide-border/40 text-xs">
+                        {filteredFiles.length > 0 ? (
+                          filteredFiles.map((file) => {
+                            const isSelected = selectedFile?.id === file.id;
+                            return (
+                              <button
+                                key={file.id}
+                                type="button"
+                                onClick={() => handleSelectFile(file)}
+                                className={`w-full text-left px-2.5 py-1.5 rounded flex items-center justify-between gap-2 hover:bg-muted/50 transition-colors ${
+                                  isSelected
+                                    ? "bg-primary/10 text-primary font-medium"
+                                    : "text-foreground"
+                                }`}
+                              >
+                                <span className="font-mono text-xs truncate flex-1">
+                                  {file.path}
+                                </span>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  {file.language && (
+                                    <Badge
+                                      variant="outline"
+                                      className="text-[10px] h-4 font-mono uppercase px-1"
+                                    >
+                                      {file.language}
+                                    </Badge>
+                                  )}
+                                  {isSelected && (
+                                    <Check className="h-3.5 w-3.5 text-primary" />
+                                  )}
+                                </div>
+                              </button>
+                            );
+                          })
+                        ) : (
+                          <div className="py-4 text-center text-xs text-muted-foreground">
+                            No files match &quot;{fileSearchQuery}&quot;
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Right: Transitive toggle, Load Button, and Manual UUID toggle */}
+              <div className="flex flex-wrap items-center justify-between sm:justify-start gap-3">
+                <label className="flex items-center gap-2 text-sm text-muted-foreground cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={includeTransitive}
+                    onChange={(e) => setIncludeTransitive(e.target.checked)}
+                    className="rounded border-border text-primary focus:ring-primary/40 h-4 w-4"
+                  />
+                  <span>Include Transitive</span>
+                </label>
+
+                <Button
+                  type="submit"
+                  size="default"
+                  disabled={isLoading || (!selectedFile && !fileIdInput.trim())}
+                  className="h-9 px-4 text-sm font-medium gap-2 shrink-0"
+                >
+                  {isLoading ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      Loading Graph...
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="h-3.5 w-3.5" />
+                      Load Graph
+                    </>
+                  )}
+                </Button>
+
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setShowManualInput((prev) => !prev)}
+                  className="h-8 text-xs text-muted-foreground hover:text-foreground"
+                >
+                  {showManualInput ? "Hide UUID Input" : "Manual UUID"}
+                </Button>
+              </div>
             </div>
 
-            <div className="flex items-center justify-between sm:justify-start gap-3">
-              <label className="flex items-center gap-2 text-sm text-muted-foreground cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={includeTransitive}
-                  onChange={(e) => setIncludeTransitive(e.target.checked)}
-                  className="rounded border-border text-primary focus:ring-primary/40 h-4 w-4"
+            {/* Manual UUID Input Mode */}
+            {showManualInput && (
+              <div className="pt-2 border-t border-border/50 flex flex-col sm:flex-row sm:items-center gap-2">
+                <label
+                  htmlFor="file-uuid-input"
+                  className="text-xs font-medium text-muted-foreground whitespace-nowrap"
+                >
+                  Inspect File UUID:
+                </label>
+                <Input
+                  id="file-uuid-input"
+                  name="fileId"
+                  placeholder="Enter individual File UUID (not Repository UUID)"
+                  value={fileIdInput}
+                  onChange={(e) => {
+                    setFileIdInput(e.target.value);
+                    if (apiError) setApiError(null);
+                  }}
+                  disabled={isLoading}
+                  className="h-8 text-xs font-mono flex-1 sm:max-w-md"
                 />
-                <span>Include Transitive</span>
-              </label>
-
-              <Button
-                type="submit"
-                size="default"
-                disabled={isLoading}
-                className="h-10 px-5 text-sm font-medium gap-2 shrink-0"
-              >
-                {isLoading ? (
-                  <>
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    Loading Graph...
-                  </>
-                ) : (
-                  <>
-                    <Sparkles className="h-3.5 w-3.5" />
-                    Load Graph
-                  </>
-                )}
-              </Button>
-            </div>
+                <span className="text-[11px] text-muted-foreground">
+                  (Repo UUID:{" "}
+                  <code className="bg-muted px-1 rounded">
+                    {activeRepository.id.slice(0, 8)}...
+                  </code>
+                  )
+                </span>
+              </div>
+            )}
           </form>
 
+          {/* Active File Context Pill */}
+          {selectedFile && (
+            <div className="flex flex-wrap items-center gap-2 text-xs pt-1 border-t border-border/40">
+              <span className="text-muted-foreground font-medium">Selected File:</span>
+              <span className="font-mono text-foreground font-semibold bg-muted/60 px-2 py-0.5 rounded border border-border">
+                {selectedFile.path}
+              </span>
+              <span className="text-muted-foreground">&bull;</span>
+              <span className="font-mono text-[11px] text-muted-foreground">
+                File UUID: {selectedFile.id}
+              </span>
+              {selectedFile.language && (
+                <Badge
+                  variant="secondary"
+                  className="font-mono text-[10px] h-4 px-1.5 ml-auto"
+                >
+                  {selectedFile.language}
+                </Badge>
+              )}
+            </div>
+          )}
+
+          {/* Error Message */}
           {apiError && (
-            <p className="text-xs text-destructive flex items-center gap-1 mt-2.5" role="alert">
-              <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+            <p className="text-xs text-destructive flex items-center gap-1.5 mt-2" role="alert">
+              <AlertCircle className="h-4 w-4 shrink-0" />
               {apiError}
+            </p>
+          )}
+
+          {filesLoadError && (
+            <p className="text-xs text-amber-600 dark:text-amber-400 flex items-center gap-1.5 mt-1">
+              <Info className="h-3.5 w-3.5 shrink-0" />
+              {filesLoadError}
             </p>
           )}
         </CardContent>
@@ -419,16 +670,29 @@ export function DependencyGraph({
           ) : (
             /* Empty State Overlay when no file dependency has been loaded */
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center">
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-muted/40 text-muted-foreground">
-                <GitFork className="h-6 w-6" />
+              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-muted/40 text-muted-foreground ring-1 ring-border">
+                <GitFork className="h-6 w-6 text-primary" />
               </div>
-              <h3 className="text-sm font-semibold text-foreground">
-                Repository-Wide Graph Endpoint Unavailable
+              <h3 className="text-sm md:text-base font-semibold text-foreground">
+                Select an Indexed File to Inspect Dependencies
               </h3>
-              <p className="max-w-md text-xs text-muted-foreground leading-relaxed">
-                The CodeAtlas backend currently isolates dependency analysis to individual files.
-                Enter a verified file UUID above to visualize its dependency graph, or query symbols in Hybrid Reasoning.
+              <p className="max-w-md text-xs sm:text-sm text-muted-foreground leading-relaxed">
+                {repositoryFiles.length > 0
+                  ? `Select an indexed repository file above to inspect its dependency graph (${repositoryFiles.length} files available in ${activeRepository.name}).`
+                  : "Select an indexed repository file to inspect its dependency graph."}
               </p>
+              {repositoryFiles.length > 0 && !selectedFile && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setIsDropdownOpen(true)}
+                  className="mt-1 text-xs font-medium gap-1.5"
+                >
+                  <FileCode2 className="h-3.5 w-3.5 text-primary" />
+                  Select File from Repository
+                </Button>
+              )}
             </div>
           )}
         </div>

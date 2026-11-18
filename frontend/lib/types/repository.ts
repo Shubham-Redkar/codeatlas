@@ -14,3 +14,11 @@ export interface RepositoryResponse {
   branch: string;
   file_count: number;
 }
+
+export interface RepositoryFileItem {
+  id: string;
+  path: string;
+  language?: string | null;
+  size_bytes?: number;
+}
+

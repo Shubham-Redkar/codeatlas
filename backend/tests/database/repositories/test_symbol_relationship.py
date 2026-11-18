@@ -90,6 +90,75 @@ async def test_replace_symbol_relationships(
 
 
 @pytest.mark.asyncio
+async def test_replace_symbol_relationships_deduplicates_calls_on_different_lines(
+    db_session: AsyncSession,
+) -> None:
+    repository = Repository(
+        name="CodeAtlasDedupe",
+        url="https://github.com/example/codeatlas-dedupe.git",
+        branch="main",
+    )
+    db_session.add(repository)
+    await db_session.flush()
+
+    repository_file = RepositoryFile(
+        repository_id=repository.id,
+        path="src/main.py",
+        content_hash="abc123",
+        size_bytes=64,
+        language="python",
+    )
+    db_session.add(repository_file)
+    await db_session.flush()
+
+    persisted_symbols = await replace_symbols(
+        session=db_session,
+        repository_file_id=repository_file.id,
+        symbols=[
+            Symbol(
+                name="caller",
+                kind=SymbolKind.FUNCTION,
+                start_byte=0,
+                end_byte=30,
+                start_line=1,
+                end_line=2,
+            ),
+            Symbol(
+                name="callee",
+                kind=SymbolKind.FUNCTION,
+                start_byte=31,
+                end_byte=60,
+                start_line=4,
+                end_line=5,
+            ),
+        ],
+    )
+    source_symbol, target_symbol = persisted_symbols
+
+    # Caller calls callee twice: at line 2 and line 3
+    await replace_symbol_relationships(
+        session=db_session,
+        repository_file_id=repository_file.id,
+        relationships=[
+            (source_symbol.id, target_symbol.id, RelationshipKind.CALLS.value, 2),
+            (source_symbol.id, target_symbol.id, RelationshipKind.CALLS.value, 3),
+        ],
+    )
+
+    result = await db_session.execute(
+        select(SymbolRelationship).where(
+            SymbolRelationship.source_symbol_id == source_symbol.id,
+        )
+    )
+    persisted = list(result.scalars().all())
+    assert len(persisted) == 1
+    assert persisted[0].source_symbol_id == source_symbol.id
+    assert persisted[0].target_symbol_id == target_symbol.id
+    assert persisted[0].line == 2
+
+
+
+@pytest.mark.asyncio
 async def test_get_repository_symbol_relationships(
     db_session: AsyncSession,
 ) -> None:

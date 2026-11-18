@@ -260,3 +260,21 @@ const findUser = (id: number): User => createUser(id);
     assert symbols[0].kind == SymbolKind.FUNCTION
     assert symbols[0].parameters == ("id",)
     assert symbols[0].return_type == "User"
+
+
+def test_extract_symbols_large_file_beyond_256_lines() -> None:
+    # Python caches small integers up to 256. Beyond line 256, tree-sitter Point.row
+    # had a borrowed reference bug in C-extension. This test ensures lines > 256 parse correctly.
+    lines = ["# line\n"] * 300
+    lines.append("def deep_function():\n")
+    lines.append("    pass\n")
+    source = "".join(lines).encode("utf-8")
+
+    tree = parse_source(source, SupportedLanguage.PYTHON)
+    ast = extract_ast(tree)
+    symbols = extract_symbols(ast, SupportedLanguage.PYTHON)
+
+    assert len(symbols) == 1
+    assert symbols[0].name == "deep_function"
+    assert symbols[0].start_line == 301
+    assert symbols[0].end_line == 302
