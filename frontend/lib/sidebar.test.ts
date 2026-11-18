@@ -62,6 +62,53 @@ describe("Sidebar Navigation and Workspace Shell", () => {
     assert.strictEqual(isMobileNavOpen, false);
   });
 
+  it("models responsive tablet sidebar collapse and expansion state transitions", () => {
+    let isSidebarCollapsed = false;
+    const toggleSidebarCollapse = () => {
+      isSidebarCollapsed = !isSidebarCollapsed;
+    };
+
+    // On tablet viewports (768px - 1023px), sidebar defaults to collapsed (icon-only 72px)
+    const initResponsiveState = (viewportWidth: number) => {
+      if (viewportWidth >= 768 && viewportWidth < 1024) {
+        isSidebarCollapsed = true;
+      } else if (viewportWidth >= 1024) {
+        isSidebarCollapsed = false;
+      }
+    };
+
+    initResponsiveState(768);
+    assert.strictEqual(isSidebarCollapsed, true, "Tablet viewport should default to collapsed sidebar");
+
+    // User can manually toggle sidebar expansion on tablet
+    toggleSidebarCollapse();
+    assert.strictEqual(isSidebarCollapsed, false, "Tablet sidebar should be expandable by user");
+
+    toggleSidebarCollapse();
+    assert.strictEqual(isSidebarCollapsed, true, "Tablet sidebar should be collapsible by user");
+
+    // On desktop viewports (>= 1024px), sidebar defaults to expanded (288px)
+    initResponsiveState(1280);
+    assert.strictEqual(isSidebarCollapsed, false, "Desktop viewport should default to expanded sidebar");
+  });
+
+  it("models mobile drawer scroll lock state management", () => {
+    let mockBodyOverflow = "auto";
+    const setDrawerOpen = (isOpen: boolean) => {
+      if (isOpen) {
+        mockBodyOverflow = "hidden";
+      } else {
+        mockBodyOverflow = "auto";
+      }
+    };
+
+    setDrawerOpen(true);
+    assert.strictEqual(mockBodyOverflow, "hidden", "Body scroll should be locked when drawer is open");
+
+    setDrawerOpen(false);
+    assert.strictEqual(mockBodyOverflow, "auto", "Body scroll should be unlocked when drawer is closed");
+  });
+
   it("defines consistent intentional empty states across workspace sections", () => {
     const emptyStates = {
       explorer: {

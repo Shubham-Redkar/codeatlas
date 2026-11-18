@@ -318,7 +318,7 @@ export function DependencyGraph({
         <CardContent className="pt-4 pb-4">
           <form
             onSubmit={handleFetchFileDependencies}
-            className="flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+            className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4"
           >
             <div className="flex-1 flex flex-col sm:flex-row sm:items-center gap-2.5">
               <label
@@ -337,11 +337,11 @@ export function DependencyGraph({
                   if (apiError) setApiError(null);
                 }}
                 disabled={isLoading}
-                className="h-10 text-sm font-mono max-w-md"
+                className="h-10 text-sm font-mono w-full sm:max-w-md"
               />
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex items-center justify-between sm:justify-start gap-3">
               <label className="flex items-center gap-2 text-sm text-muted-foreground cursor-pointer select-none">
                 <input
                   type="checkbox"
@@ -356,7 +356,7 @@ export function DependencyGraph({
                 type="submit"
                 size="default"
                 disabled={isLoading}
-                className="h-10 px-5 text-sm font-medium gap-2"
+                className="h-10 px-5 text-sm font-medium gap-2 shrink-0"
               >
                 {isLoading ? (
                   <>
@@ -386,7 +386,7 @@ export function DependencyGraph({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
         {/* React Flow Viewport Container */}
         <div
-          className={`lg:col-span-9 relative h-[600px] w-full rounded-lg border border-border overflow-hidden shadow-sm transition-colors ${
+          className={`lg:col-span-9 relative h-[420px] sm:h-[500px] lg:h-[600px] w-full rounded-lg border border-border overflow-hidden shadow-sm transition-colors ${
             isDark ? "bg-[#0b1120]" : "bg-[#f8fafc]"
           }`}
         >
@@ -406,7 +406,7 @@ export function DependencyGraph({
               />
               <Controls className="bg-card border-border text-foreground shadow-sm" />
               <MiniMap
-                className="bg-card border border-border rounded-md overflow-hidden shadow-sm"
+                className="hidden sm:block bg-card border border-border rounded-md overflow-hidden shadow-sm"
                 nodeColor={(node) => {
                   const role = (node.data as { raw?: GraphNodeData })?.raw?.role;
                   if (role === "focal") return isDark ? "#3b82f6" : "#2563eb";
@@ -434,8 +434,8 @@ export function DependencyGraph({
         </div>
 
         {/* Node Metadata Inspector Sidebar */}
-        <div className="lg:col-span-3 space-y-4">
-          <Card className="h-[600px] flex flex-col shadow-card hover:border-border/80 transition-all duration-200">
+        <div className="lg:col-span-3 space-y-4 w-full">
+          <Card className="h-auto min-h-[220px] lg:h-[600px] flex flex-col shadow-card hover:border-border/80 transition-all duration-200">
             <CardHeader className="pb-3 border-b border-border/60">
               <CardTitle className="text-xs font-semibold uppercase tracking-wider flex items-center gap-1.5">
                 <FileCode2 className="h-4 w-4 text-primary" />

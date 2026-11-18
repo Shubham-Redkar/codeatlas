@@ -38,6 +38,23 @@ export function WorkspaceShell() {
   const [activeRepository, setActiveRepository] =
     React.useState<RepositoryResponse | null>(null);
   const [isMobileNavOpen, setIsMobileNavOpen] = React.useState(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = React.useState(false);
+
+  // Initialize responsive sidebar collapse state on tablet screens (768px <= width < 1024px)
+  React.useEffect(() => {
+    const handleResize = () => {
+      if (typeof window !== "undefined") {
+        if (window.innerWidth >= 768 && window.innerWidth < 1024) {
+          setIsSidebarCollapsed(true);
+        } else if (window.innerWidth >= 1024) {
+          setIsSidebarCollapsed(false);
+        }
+      }
+    };
+    handleResize();
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, []);
 
   const handleRepositoryIngested = (repo: RepositoryResponse) => {
     setActiveRepository(repo);
@@ -57,32 +74,38 @@ export function WorkspaceShell() {
         activeRepository={activeRepository}
         isOpenMobile={isMobileNavOpen}
         onCloseMobile={() => setIsMobileNavOpen(false)}
+        isCollapsed={isSidebarCollapsed}
+        onToggleCollapse={() => setIsSidebarCollapsed((prev) => !prev)}
       />
 
       {/* Main Content Area (Offset by Sidebar on Desktop) */}
-      <div className="flex-1 md:pl-72 flex flex-col min-h-screen min-w-0">
+      <div
+        className={`flex-1 flex flex-col min-h-screen min-w-0 transition-all duration-200 ${
+          isSidebarCollapsed ? "md:pl-[72px]" : "md:pl-72"
+        }`}
+      >
         {/* Sticky Top Workspace Header */}
-        <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-border bg-background/80 px-4 md:px-8 backdrop-blur-md">
+        <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-border bg-background/80 px-3 sm:px-4 md:px-6 lg:px-8 backdrop-blur-md">
           {/* Left: Mobile Nav Toggle & Breadcrumbs */}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <Button
               variant="outline"
               size="icon-sm"
               onClick={() => setIsMobileNavOpen(true)}
-              className="md:hidden"
+              className="md:hidden shrink-0"
               aria-label="Open navigation sidebar"
             >
               <Menu className="h-4 w-4" />
             </Button>
 
-            <div className="flex items-center gap-2 text-sm">
+            <div className="flex items-center gap-1.5 sm:gap-2 text-sm min-w-0">
               <span className="font-semibold text-muted-foreground hidden sm:inline">
                 CodeAtlas
               </span>
               <span className="text-muted-foreground/60 hidden sm:inline">/</span>
-              <span className="font-medium text-foreground tracking-tight flex items-center gap-1.5">
-                <SectionIcon className="h-4.5 w-4.5 text-primary" />
-                {currentNavItem.title}
+              <span className="font-medium text-foreground tracking-tight flex items-center gap-1.5 truncate">
+                <SectionIcon className="h-4 w-4 text-primary shrink-0" />
+                <span className="truncate">{currentNavItem.title}</span>
               </span>
             </div>
           </div>
@@ -114,7 +137,7 @@ export function WorkspaceShell() {
           </div>
 
           {/* Right: Actions, Backend Health Indicator & Theme Toggle */}
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             {/* Backend connectivity indicator */}
             <BackendConnectionIndicator />
 
@@ -124,7 +147,7 @@ export function WorkspaceShell() {
         </header>
 
         {/* Dynamic Studio Workspace Viewport */}
-        <main className="flex-1 p-4 md:p-6 lg:py-6 lg:px-8 max-w-7xl w-full mx-auto flex flex-col gap-6">
+        <main className="flex-1 p-3.5 sm:p-5 md:p-6 lg:py-6 lg:px-8 max-w-7xl w-full mx-auto flex flex-col gap-6 min-w-0">
           {/* Section: Repositories */}
           {activeSection === "repositories" && (
             <div className="space-y-5">
@@ -177,8 +200,8 @@ export function WorkspaceShell() {
         </main>
 
         {/* Subtle, Truthful Platform Footer */}
-        <footer className="border-t border-border py-4 px-4 md:px-8 bg-card/40 text-xs text-muted-foreground">
-          <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
+        <footer className="border-t border-border py-4 px-3 sm:px-4 md:px-6 lg:px-8 bg-card/40 text-xs text-muted-foreground">
+          <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-center sm:text-left">
             <div className="flex items-center gap-2">
               <span className="font-semibold text-foreground tracking-tight">CodeAtlas</span>
               <span>&bull;</span>

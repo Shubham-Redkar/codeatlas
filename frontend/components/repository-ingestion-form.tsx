@@ -147,19 +147,19 @@ export function RepositoryIngestionForm({
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start w-full">
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start w-full">
       {/* Left Column: Repository Action / Ingestion Workbench */}
       <div className="lg:col-span-7 space-y-6">
         {displayedRepo ? (
           /* Active Repository Details Card */
           <Card className="border-emerald-500/30 bg-card shadow-card hover:shadow-hover transition-all duration-200">
             <CardHeader className="pb-4 border-b border-border/60">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 shrink-0">
                     <CheckCircle2 className="h-6 w-6" />
                   </div>
-                  <div className="space-y-0.5">
+                  <div className="space-y-0.5 min-w-0">
                     <CardTitle className="text-xl font-bold tracking-tight text-foreground">
                       Repository Successfully Ingested
                     </CardTitle>
@@ -170,7 +170,7 @@ export function RepositoryIngestionForm({
                 </div>
                 <Badge
                   variant="outline"
-                  className="border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-mono text-xs px-2.5 py-0.5"
+                  className="border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-mono text-xs px-2.5 py-0.5 shrink-0 self-start sm:self-center"
                 >
                   Active Workspace
                 </Badge>
@@ -288,17 +288,17 @@ export function RepositoryIngestionForm({
               )}
             </CardContent>
 
-            <CardFooter className="flex items-center justify-between pt-4 border-t border-border/60">
+            <CardFooter className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-4 border-t border-border/60">
               <Button
                 variant="outline"
                 size="sm"
                 onClick={handleIngestAnother}
-                className="gap-2 text-xs font-medium"
+                className="gap-2 text-xs font-medium w-full sm:w-auto"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
                 Ingest Another Repository
               </Button>
-              <span className="text-xs text-muted-foreground">
+              <span className="text-xs text-muted-foreground text-center sm:text-right">
                 Repository ready for exploration.
               </span>
             </CardFooter>
@@ -435,14 +435,14 @@ export function RepositoryIngestionForm({
                 )}
               </CardContent>
 
-              <CardFooter className="flex items-center justify-between pt-3 border-t border-border/60">
-                <span className="text-xs text-muted-foreground">
+              <CardFooter className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-3 border-t border-border/60">
+                <span className="text-xs text-muted-foreground text-center sm:text-left">
                   AST symbol parsing &amp; vector embedding pipeline.
                 </span>
                 <Button
                   type="submit"
                   disabled={isSubmitting}
-                  className="gap-2 h-11 px-6 text-sm font-medium min-w-[150px]"
+                  className="gap-2 h-11 px-6 text-sm font-medium w-full sm:w-auto min-w-[150px]"
                 >
                   {isSubmitting ? (
                     <>

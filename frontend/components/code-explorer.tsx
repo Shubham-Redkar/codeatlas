@@ -162,7 +162,7 @@ export function CodeExplorer({
       {/* Main Monaco Editor Workspace Studio */}
       <div className="space-y-3">
         {/* Editor Workbench Bar */}
-        <div className="flex items-center justify-between px-1 text-sm">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-1 text-sm">
           <div className="flex items-center gap-2 text-muted-foreground">
             <Code2 className="h-4.5 w-4.5 text-primary" />
             <span className="font-medium text-foreground text-sm">
@@ -175,19 +175,21 @@ export function CodeExplorer({
           </div>
           <div className="flex items-center gap-2 text-xs font-mono text-muted-foreground">
             <span>Repository Context:</span>
-            <code className="bg-muted px-2 py-0.5 rounded text-xs">
+            <code className="bg-muted px-2 py-0.5 rounded text-xs break-all">
               {activeRepository.id.slice(0, 8)}...
             </code>
           </div>
         </div>
 
         {/* Monaco Editor Container */}
-        <CodeEditor
-          value=""
-          readOnly={true}
-          height="540px"
-          placeholderMessage="No source file selected. Complete source file streaming is not yet exposed by the backend API. The editor is initialized in read-only mode for upcoming file viewer integration."
-        />
+        <div className="h-[360px] sm:h-[450px] lg:h-[540px] w-full">
+          <CodeEditor
+            value=""
+            readOnly={true}
+            height="100%"
+            placeholderMessage="No source file selected. Complete source file streaming is not yet exposed by the backend API. The editor is initialized in read-only mode for upcoming file viewer integration."
+          />
+        </div>
       </div>
 
       {/* Repository Context Summary Card Grid */}

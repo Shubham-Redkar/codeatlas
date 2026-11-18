@@ -404,14 +404,14 @@ export function ReasoningInterface({
             )}
           </CardContent>
 
-          <CardFooter className="flex items-center justify-between border-t border-border pt-3">
-            <span className="text-[11px] text-muted-foreground">
+          <CardFooter className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-border pt-3">
+            <span className="text-[11px] text-muted-foreground text-center sm:text-left">
               Grounds answers exclusively on retrieved repository chunks.
             </span>
             <Button
               type="submit"
               disabled={isQuerying}
-              className="gap-2"
+              className="gap-2 w-full sm:w-auto"
             >
               {isQuerying ? (
                 <>
@@ -495,12 +495,12 @@ export function ReasoningInterface({
                             : "border-border bg-card shadow-2xs hover:border-foreground/20 hover:bg-muted/40 hover:shadow-subtle hover:-translate-y-0.5"
                         }`}
                       >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="space-y-1">
-                            <code className="text-xs md:text-sm font-mono font-medium text-foreground bg-muted/60 px-2 py-0.5 rounded">
+                        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+                          <div className="space-y-1 min-w-0">
+                            <code className="text-xs md:text-sm font-mono font-medium text-foreground bg-muted/60 px-2 py-0.5 rounded break-all inline-block">
                               {citation.raw_text}
                             </code>
-                            <div className="text-xs text-muted-foreground">
+                            <div className="text-xs text-muted-foreground break-all">
                               <span>{citation.file_path}</span>
                               {citation.start_line !== null && citation.end_line !== null && (
                                 <span className="font-mono ml-1 font-medium">
@@ -591,16 +591,16 @@ export function ReasoningInterface({
                         }`}
                       >
                         {/* Source Header */}
-                        <div className="flex items-start justify-between gap-2 border-b border-border/60 pb-2.5">
-                          <div className="flex items-center gap-2.5">
-                            <span className="flex h-6 w-6 items-center justify-center rounded bg-muted font-mono text-xs font-bold text-muted-foreground">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-border/60 pb-2.5">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span className="flex h-6 w-6 items-center justify-center rounded bg-muted font-mono text-xs font-bold text-muted-foreground shrink-0">
                               #{idx + 1}
                             </span>
-                            <span className="font-mono text-sm font-semibold text-foreground truncate max-w-sm">
+                            <span className="font-mono text-sm font-semibold text-foreground truncate max-w-xs sm:max-w-sm">
                               {source.file_path}
                             </span>
                           </div>
-                          <Badge variant="secondary" className="font-mono text-xs">
+                          <Badge variant="secondary" className="font-mono text-xs shrink-0 self-start sm:self-center">
                             {source.language}
                           </Badge>
                         </div>

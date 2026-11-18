@@ -233,7 +233,7 @@ export function SafeMarkdown({ content, className = "" }: SafeMarkdownProps) {
     nodes.push(
       <p
         key={`p-${nodes.length}`}
-        className="my-2 text-sm leading-relaxed text-foreground"
+        className="my-2 text-sm leading-relaxed text-foreground break-words"
       >
         {renderInline(trimmed)}
       </p>
@@ -253,5 +253,5 @@ export function SafeMarkdown({ content, className = "" }: SafeMarkdownProps) {
     );
   }
 
-  return <div className={`space-y-1 ${className}`}>{nodes}</div>;
+  return <div className={`space-y-1 max-w-full overflow-hidden ${className}`}>{nodes}</div>;
 }

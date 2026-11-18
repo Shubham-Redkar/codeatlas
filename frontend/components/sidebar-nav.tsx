@@ -2,6 +2,8 @@
 
 import * as React from "react";
 import {
+  ChevronLeft,
+  ChevronRight,
   Code2,
   FileCode2,
   FolderGit2,
@@ -36,6 +38,8 @@ interface SidebarNavProps {
   activeRepository: RepositoryResponse | null;
   isOpenMobile: boolean;
   onCloseMobile: () => void;
+  isCollapsed?: boolean;
+  onToggleCollapse?: () => void;
 }
 
 export function SidebarNav({
@@ -44,8 +48,121 @@ export function SidebarNav({
   activeRepository,
   isOpenMobile,
   onCloseMobile,
+  isCollapsed = false,
+  onToggleCollapse,
 }: SidebarNavProps) {
-  const navContent = (
+  // Dismiss mobile drawer on Escape key press
+  React.useEffect(() => {
+    if (!isOpenMobile) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        onCloseMobile();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpenMobile, onCloseMobile]);
+
+  // Lock body scroll while mobile drawer is open
+  React.useEffect(() => {
+    if (isOpenMobile) {
+      const originalOverflow = document.body.style.overflow;
+      document.body.style.overflow = "hidden";
+      return () => {
+        document.body.style.overflow = originalOverflow;
+      };
+    }
+  }, [isOpenMobile]);
+
+  // Collapsed Sidebar View (Tablet / Compact Desktop: 72px width)
+  const navCollapsedContent = (
+    <div className="flex h-full flex-col justify-between py-4 px-2.5 bg-sidebar text-sidebar-foreground border-r border-sidebar-border items-center">
+      <div className="flex flex-col items-center gap-5 w-full">
+        {/* Brand Icon */}
+        <div
+          className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm shadow-primary/20 ring-1 ring-primary/40 cursor-pointer"
+          title="CodeAtlas Platform v1.0"
+          onClick={onToggleCollapse}
+        >
+          <Code2 className="h-5 w-5" />
+        </div>
+
+        {/* Expand Sidebar Toggle Button */}
+        {onToggleCollapse && (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            onClick={onToggleCollapse}
+            aria-label="Expand sidebar navigation"
+            title="Expand sidebar navigation"
+            className="text-muted-foreground hover:text-foreground"
+          >
+            <ChevronRight className="h-4 w-4" />
+          </Button>
+        )}
+
+        {/* Compact Active Repository Indicator */}
+        <div
+          className="w-10 h-10 rounded-lg border border-border bg-card/60 flex items-center justify-center relative cursor-pointer group"
+          title={
+            activeRepository
+              ? `Active Workspace: ${activeRepository.name} (${activeRepository.branch})`
+              : "No repository selected (click to ingest)"
+          }
+          onClick={() => {
+            onSelectSection("repositories");
+          }}
+        >
+          <Layers className="h-4 w-4 text-primary" />
+          {activeRepository && (
+            <span className="absolute top-1 right-1 h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+          )}
+        </div>
+
+        {/* Icon-Only Nav Items */}
+        <nav
+          className="flex flex-col items-center gap-2 w-full pt-2 border-t border-sidebar-border/60"
+          aria-label="Main Navigation"
+        >
+          {WORKSPACE_NAV_CONFIG.map((item) => {
+            const Icon = ICON_MAP[item.iconName];
+            const isActive = activeSection === item.id;
+
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onSelectSection(item.id)}
+                title={`${item.title} — ${item.description}`}
+                aria-label={item.title}
+                aria-current={isActive ? "page" : undefined}
+                className={`w-10 h-10 rounded-lg flex items-center justify-center transition-all duration-150 cursor-pointer ${
+                  isActive
+                    ? "bg-primary text-primary-foreground shadow-subtle"
+                    : "text-muted-foreground hover:text-foreground hover:bg-muted/70 hover:shadow-2xs active:translate-y-px"
+                }`}
+              >
+                <Icon className="h-4.5 w-4.5" />
+              </button>
+            );
+          })}
+        </nav>
+      </div>
+
+      {/* Collapsed Footer Icon */}
+      <div className="pt-3 border-t border-sidebar-border/60 flex flex-col items-center gap-2">
+        <div
+          className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:text-primary transition-colors cursor-pointer"
+          title="CodeAtlas Code Intelligence Platform"
+        >
+          <Sparkles className="h-4 w-4 text-primary" />
+        </div>
+      </div>
+    </div>
+  );
+
+  // Expanded Sidebar View (Desktop / Mobile Drawer: 288px width)
+  const navExpandedContent = (
     <div className="flex h-full flex-col justify-between p-4 bg-sidebar text-sidebar-foreground border-r border-sidebar-border">
       {/* Top Section: Brand, Active Workspace, Navigation Items */}
       <div className="space-y-6">
@@ -70,16 +187,32 @@ export function SidebarNav({
             </div>
           </div>
 
-          {/* Close button for mobile drawer */}
-          <div className="md:hidden">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              onClick={onCloseMobile}
-              aria-label="Close navigation sidebar"
-            >
-              <X className="h-4 w-4" />
-            </Button>
+          <div className="flex items-center gap-1">
+            {/* Collapse toggle button for tablet/desktop */}
+            {onToggleCollapse && (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                onClick={onToggleCollapse}
+                aria-label="Collapse sidebar navigation"
+                title="Collapse sidebar navigation"
+                className="hidden md:inline-flex text-muted-foreground hover:text-foreground"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </Button>
+            )}
+
+            {/* Close button for mobile drawer */}
+            <div className="md:hidden">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                onClick={onCloseMobile}
+                aria-label="Close navigation sidebar"
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
           </div>
         </div>
 
@@ -202,24 +335,28 @@ export function SidebarNav({
 
   return (
     <>
-      {/* Desktop Persistent Left Sidebar */}
-      <aside className="hidden md:flex md:w-72 md:shrink-0 md:flex-col fixed inset-y-0 left-0 z-30">
-        {navContent}
+      {/* Desktop / Tablet Persistent Left Sidebar */}
+      <aside
+        className={`hidden md:flex md:shrink-0 md:flex-col fixed inset-y-0 left-0 z-30 transition-all duration-200 ${
+          isCollapsed ? "md:w-[72px]" : "md:w-72"
+        }`}
+      >
+        {isCollapsed ? navCollapsedContent : navExpandedContent}
       </aside>
 
       {/* Mobile Backdrop & Drawer */}
       {isOpenMobile && (
-        <div className="md:hidden fixed inset-0 z-50 flex">
+        <div className="md:hidden fixed inset-0 z-50 flex" role="dialog" aria-modal="true">
           {/* Backdrop */}
           <div
-            className="fixed inset-0 bg-background/80 backdrop-blur-xs transition-opacity"
+            className="fixed inset-0 bg-background/80 backdrop-blur-xs transition-opacity animate-in fade-in duration-200"
             onClick={onCloseMobile}
             aria-hidden="true"
           />
 
           {/* Drawer Content */}
-          <div className="relative flex w-full max-w-xs flex-1 flex-col shadow-xl z-50">
-            {navContent}
+          <div className="relative flex w-full max-w-xs flex-1 flex-col shadow-xl z-50 animate-in slide-in-from-left duration-200">
+            {navExpandedContent}
           </div>
         </div>
       )}
