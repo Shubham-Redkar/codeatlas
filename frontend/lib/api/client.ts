@@ -11,9 +11,23 @@ import type {
   RepositoryFileItem,
   RepositoryResponse,
   RootServiceResponse,
+  TokenResponse,
+  UserLoginRequest,
+  UserRegisterRequest,
+  UserResponse,
 } from "../types";
 
 export const DEFAULT_BASE_PATH = "/api/backend";
+
+let inMemoryAccessToken: string | null = null;
+
+export function getAccessToken(): string | null {
+  return inMemoryAccessToken;
+}
+
+export function setAccessToken(token: string | null): void {
+  inMemoryAccessToken = token;
+}
 
 /**
  * Custom error class representing an HTTP or API error from the backend.
@@ -48,6 +62,27 @@ export interface RequestOptions {
   signal?: AbortSignal;
   headers?: HeadersInit;
   basePath?: string;
+  _retry?: boolean;
+}
+
+type SessionRevokedListener = () => void;
+const sessionRevokedListeners = new Set<SessionRevokedListener>();
+
+export function onSessionRevoked(listener: SessionRevokedListener): () => void {
+  sessionRevokedListeners.add(listener);
+  return () => {
+    sessionRevokedListeners.delete(listener);
+  };
+}
+
+function notifySessionRevoked(): void {
+  for (const listener of sessionRevokedListeners) {
+    try {
+      listener();
+    } catch {
+      // Ignore listener errors
+    }
+  }
 }
 
 /**
@@ -86,6 +121,9 @@ async function requestJson<T>(
   const url = buildUrl(basePath, path);
 
   const headers = new Headers(options?.headers);
+  if (inMemoryAccessToken && !headers.has("Authorization")) {
+    headers.set("Authorization", `Bearer ${inMemoryAccessToken}`);
+  }
   if (body !== undefined) {
     if (!headers.has("Content-Type")) {
       headers.set("Content-Type", "application/json");
@@ -95,11 +133,33 @@ async function requestJson<T>(
   const response = await fetch(url, {
     method,
     headers,
+    credentials: "include",
     body: body !== undefined ? JSON.stringify(body) : undefined,
     signal: options?.signal,
   });
 
   if (!response.ok) {
+    // Attempt automatic refresh on 401 for non-auth endpoints
+    if (
+      response.status === 401 &&
+      !options?._retry &&
+      !path.includes("/api/v1/auth/")
+    ) {
+      try {
+        const refreshed = await refreshAuthSession(options);
+        const retryHeaders = new Headers(options?.headers);
+        retryHeaders.set("Authorization", `Bearer ${refreshed.access_token}`);
+        return await requestJson<T>(method, path, body, {
+          ...options,
+          headers: retryHeaders,
+          _retry: true,
+        });
+      } catch {
+        setAccessToken(null);
+        notifySessionRevoked();
+      }
+    }
+
     const rawText = await response.text();
     let errorDetail: unknown = undefined;
     let errorCode: string | undefined = undefined;
@@ -267,6 +327,137 @@ export async function queryRepository(
     "POST",
     `/api/v1/repositories/${encodeURIComponent(repositoryId)}/query`,
     request,
+    options
+  );
+}
+
+// ============================================================================
+// Repository Listing Endpoints
+// ============================================================================
+
+/**
+ * List all repositories accessible to the user (user-owned + legacy unassigned).
+ * GET /api/v1/repositories
+ */
+export async function listRepositories(
+  options?: RequestOptions
+): Promise<RepositoryResponse[]> {
+  return requestJson<RepositoryResponse[]>(
+    "GET",
+    "/api/v1/repositories",
+    undefined,
+    options
+  );
+}
+
+// ============================================================================
+// Authentication Endpoints
+// ============================================================================
+
+/**
+ * Register a new user account with email and password.
+ * POST /api/v1/auth/register
+ */
+export async function registerUser(
+  request: UserRegisterRequest,
+  options?: RequestOptions
+): Promise<TokenResponse> {
+  const res = await requestJson<TokenResponse>(
+    "POST",
+    "/api/v1/auth/register",
+    request,
+    options
+  );
+  if (res.access_token) {
+    setAccessToken(res.access_token);
+  }
+  return res;
+}
+
+/**
+ * Log into an existing account with email and password.
+ * POST /api/v1/auth/login
+ */
+export async function loginUser(
+  request: UserLoginRequest,
+  options?: RequestOptions
+): Promise<TokenResponse> {
+  const res = await requestJson<TokenResponse>(
+    "POST",
+    "/api/v1/auth/login",
+    request,
+    options
+  );
+  if (res.access_token) {
+    setAccessToken(res.access_token);
+  }
+  return res;
+}
+
+let activeRefreshPromise: Promise<TokenResponse> | null = null;
+
+/**
+ * Rotate refresh session and obtain a fresh access token.
+ * POST /api/v1/auth/refresh
+ * Concurrent callers share a single in-flight refresh request to prevent token family reuse errors.
+ */
+export async function refreshAuthSession(
+  options?: RequestOptions
+): Promise<TokenResponse> {
+  if (activeRefreshPromise) {
+    return activeRefreshPromise;
+  }
+
+  activeRefreshPromise = (async () => {
+    try {
+      const res = await requestJson<TokenResponse>(
+        "POST",
+        "/api/v1/auth/refresh",
+        {},
+        { ...options, _retry: true }
+      );
+      if (res.access_token) {
+        setAccessToken(res.access_token);
+      }
+      return res;
+    } finally {
+      activeRefreshPromise = null;
+    }
+  })();
+
+  return activeRefreshPromise;
+}
+
+/**
+ * Log out and revoke the current refresh token session.
+ * POST /api/v1/auth/logout
+ */
+export async function logoutUser(
+  options?: RequestOptions
+): Promise<{ message: string }> {
+  try {
+    return await requestJson<{ message: string }>(
+      "POST",
+      "/api/v1/auth/logout",
+      {},
+      options
+    );
+  } finally {
+    setAccessToken(null);
+  }
+}
+
+/**
+ * Retrieve the current authenticated user profile.
+ * GET /api/v1/auth/me
+ */
+export async function getCurrentUser(
+  options?: RequestOptions
+): Promise<UserResponse> {
+  return requestJson<UserResponse>(
+    "GET",
+    "/api/v1/auth/me",
+    undefined,
     options
   );
 }
