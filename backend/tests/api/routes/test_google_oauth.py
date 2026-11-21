@@ -63,7 +63,7 @@ def _get_test_settings(**kwargs) -> Settings:
         "frontend_origin": "http://localhost:3000",
     }
     defaults.update(kwargs)
-    return Settings(**defaults)
+    return Settings.model_validate(defaults)
 
 
 # ---------------------------------------------------------------------------

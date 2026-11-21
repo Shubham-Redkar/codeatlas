@@ -595,3 +595,60 @@ def test_validate_google_id_token_validation_rules() -> None:
         )
         assert payload["sub"] == "google-sub-valid"
         assert payload["email"] == "verified@gmail.com"
+
+
+@pytest.mark.asyncio
+async def test_handle_google_oauth_callback_account_collision_raises_409() -> None:
+    """Security verification: Google OAuth rejects auto-linking when verified email matches."""
+    from unittest.mock import AsyncMock, patch
+    from uuid import uuid4
+
+    from app.core.config import Settings
+    from app.database.models import User
+    from app.services.auth import handle_google_oauth_callback
+
+    mock_session = AsyncMock()
+    mock_session.add = MagicMock()
+
+    settings = Settings(
+        app_name="Test",
+        environment="testing",
+        log_level="INFO",
+        database_url="postgresql+asyncpg://codeatlas:codeatlas@localhost:5432/codeatlas_test",
+        ollama_base_url="http://localhost:11434",
+        ollama_embedding_model="test-embed",
+        ollama_llm_model="test-llm",
+        jwt_secret_key="secret-key-32-chars-minimum-length-req",
+        google_client_id="test-google-client-id",
+    )
+
+    mock_payload = {
+        "sub": "google-sub-collision",
+        "email": "collision-google@example.com",
+        "email_verified": True,
+        "name": "Collision Google",
+    }
+
+    existing_user = User(
+        id=uuid4(),
+        email="collision-google@example.com",
+        hashed_password="some_argon2_hash",
+        display_name="Existing User",
+        is_active=True,
+        is_verified=True,
+    )
+
+    with (
+        patch("app.services.auth.validate_google_id_token", return_value=mock_payload),
+        patch("app.services.auth.get_user_identity_by_provider", return_value=None),
+        patch("app.services.auth.get_user_by_email", return_value=existing_user),
+    ):
+        with pytest.raises(HTTPException) as exc_info:
+            await handle_google_oauth_callback(
+                session=mock_session,
+                id_token="fake-id-token",
+                expected_nonce="expected-nonce",
+                settings=settings,
+            )
+        assert exc_info.value.status_code == 409
+        assert "An account with this email address already exists" in exc_info.value.detail
