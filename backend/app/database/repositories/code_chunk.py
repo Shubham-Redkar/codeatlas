@@ -2,7 +2,7 @@ import math
 from collections.abc import Iterable
 from uuid import UUID
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...retrieval import CodeChunk as ParsedCodeChunk
@@ -152,3 +152,81 @@ async def get_repository_code_chunks_by_ids(
     )
 
     return list(result.scalars().all())
+
+
+async def get_unembedded_code_chunks(
+    session: AsyncSession,
+    repository_id: UUID,
+) -> list[CodeChunkRecord]:
+    """Return all code chunks for a repository where embedding IS NULL, in deterministic order."""
+    result = await session.execute(
+        select(CodeChunkRecord)
+        .join(CodeChunkRecord.repository_file)
+        .where(
+            RepositoryFile.repository_id == repository_id,
+            CodeChunkRecord.embedding.is_(None),
+        )
+        .order_by(CodeChunkRecord.file_path, CodeChunkRecord.start_byte, CodeChunkRecord.id)
+    )
+    return list(result.scalars().all())
+
+
+async def get_unembedded_code_chunks_page(
+    session: AsyncSession,
+    repository_id: UUID,
+    page_size: int = 32,
+    after_cursor: tuple[str, int, UUID] | None = None,
+) -> list[CodeChunkRecord]:
+    """
+    Return a bounded page of un-embedded code chunks using keyset pagination.
+
+    Ordering is deterministic by (file_path, start_byte, id).  Pass the last
+    record's (file_path, start_byte, id) as *after_cursor* to fetch the next page.
+
+    Keyset pagination is safe here because:
+    - Already-embedded records are excluded by the ``embedding IS NULL`` filter.
+    - The cursor advances past processed chunk IDs so no row is visited twice.
+    - Rows updated during iteration (embedding filled in) fall out of subsequent
+      pages automatically due to the IS NULL predicate.
+    """
+    from sqlalchemy import tuple_
+
+    q = (
+        select(CodeChunkRecord)
+        .join(CodeChunkRecord.repository_file)
+        .where(
+            RepositoryFile.repository_id == repository_id,
+            CodeChunkRecord.embedding.is_(None),
+        )
+        .order_by(CodeChunkRecord.file_path, CodeChunkRecord.start_byte, CodeChunkRecord.id)
+        .limit(page_size)
+    )
+
+    if after_cursor is not None:
+        after_path, after_byte, after_id = after_cursor
+        # Keyset: skip all rows at or before the cursor position
+        q = q.where(
+            tuple_(CodeChunkRecord.file_path, CodeChunkRecord.start_byte, CodeChunkRecord.id)
+            > (after_path, after_byte, after_id)
+        )
+
+    result = await session.execute(q)
+    return list(result.scalars().all())
+
+
+async def reset_repository_embeddings(
+    session: AsyncSession,
+    repository_id: UUID,
+) -> int:
+    """Reset all embeddings for a repository to NULL when model changes."""
+    file_ids_subquery = (
+        select(RepositoryFile.id)
+        .where(RepositoryFile.repository_id == repository_id)
+        .scalar_subquery()
+    )
+    result = await session.execute(
+        update(CodeChunkRecord)
+        .where(CodeChunkRecord.repository_file_id.in_(file_ids_subquery))
+        .values(embedding=None)
+    )
+    return result.rowcount  # type: ignore[return-value]
