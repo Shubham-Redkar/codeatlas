@@ -7,6 +7,7 @@ from .repository_file import RepositoryFile
 from .symbol import Symbol
 from .symbol_relationship import SymbolRelationship
 from .user import User
+from .user_identity import UserIdentity
 
 __all__ = [
     "Base",
@@ -18,4 +19,5 @@ __all__ = [
     "Symbol",
     "SymbolRelationship",
     "User",
+    "UserIdentity",
 ]

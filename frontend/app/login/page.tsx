@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AuthBrandPanel } from "@/components/auth-brand-panel";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { GoogleIcon } from "@/components/google-icon";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -125,6 +126,24 @@ export default function LoginPage() {
               </div>
             </div>
           )}
+
+          {/* Social Sign-In: Google OAuth */}
+          <div className="space-y-4">
+            <a
+              href="/api/backend/api/v1/auth/google/start"
+              className="w-full flex items-center justify-center gap-2.5 h-10 px-4 rounded-xl border border-border/80 dark:border-[#26364D] bg-background/80 dark:bg-[#172338] text-sm font-medium text-foreground hover:bg-muted/60 dark:hover:bg-[#1D2B42] hover:border-border transition-all shadow-2xs group"
+            >
+              <GoogleIcon className="h-4 w-4" />
+              <span>Continue with Google</span>
+            </a>
+
+            <div className="relative flex items-center justify-center">
+              <div className="border-t border-border/80 dark:border-[#26364D] w-full" />
+              <span className="bg-card dark:bg-[#111C30] px-3 text-[11px] uppercase tracking-wider text-muted-foreground font-mono">
+                or continue with email
+              </span>
+            </div>
+          </div>
 
           <form onSubmit={handleSubmit} className="space-y-4">
             {/* Email Field */}

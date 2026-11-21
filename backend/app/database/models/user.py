@@ -16,6 +16,7 @@ from .base import Base
 if TYPE_CHECKING:
     from .refresh_token import RefreshTokenSession
     from .repository import Repository
+    from .user_identity import UserIdentity
 
 
 class User(Base):
@@ -75,6 +76,11 @@ class User(Base):
     )
 
     refresh_tokens: Mapped[list["RefreshTokenSession"]] = relationship(
+        back_populates="user",
+        cascade="all, delete-orphan",
+    )
+
+    identities: Mapped[list["UserIdentity"]] = relationship(
         back_populates="user",
         cascade="all, delete-orphan",
     )

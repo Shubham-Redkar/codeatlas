@@ -1,8 +1,10 @@
+import base64
 import hashlib
 import re
 import secrets
+import threading
 from datetime import UTC, datetime, timedelta
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import jwt
 from argon2 import PasswordHasher
@@ -64,6 +66,97 @@ def verify_password(plain_password: str, hashed_password: str | None) -> bool:
         return _PASSWORD_HASHER.verify(hashed_password, plain_password)
     except (VerifyMismatchError, Exception):
         return False
+
+
+def generate_pkce_pair() -> tuple[str, str]:
+    """Generate PKCE code_verifier (64-byte URL-safe string) and S256 code_challenge."""
+    verifier = secrets.token_urlsafe(64)
+    digest = hashlib.sha256(verifier.encode("ascii")).digest()
+    challenge = base64.urlsafe_b64encode(digest).decode("ascii").rstrip("=")
+    return verifier, challenge
+
+
+_CONSUMED_OAUTH_STATES: dict[str, int] = {}
+_CONSUMED_OAUTH_LOCK = threading.Lock()
+
+
+def consume_oauth_state(jti: str, expire_ts: int) -> bool:
+    """
+    Mark an OAuth flow state token as consumed.
+    Returns True if successfully consumed for the first time, False if replayed.
+    Cleans up expired tokens beyond their validity window.
+    """
+    now = int(datetime.now(UTC).timestamp())
+    with _CONSUMED_OAUTH_LOCK:
+        # Prune expired tokens
+        expired_keys = [k for k, exp in _CONSUMED_OAUTH_STATES.items() if exp < now]
+        for k in expired_keys:
+            del _CONSUMED_OAUTH_STATES[k]
+
+        if jti in _CONSUMED_OAUTH_STATES:
+            return False
+
+        _CONSUMED_OAUTH_STATES[jti] = expire_ts
+        return True
+
+
+def create_oauth_state_token(
+    state: str,
+    code_verifier: str,
+    nonce: str,
+    settings: Settings | None = None,
+) -> str:
+    """Create a short-lived signed state token for OAuth authorization code flow with PKCE."""
+    app_settings = settings or get_settings()
+    now = datetime.now(UTC)
+    expire = now + timedelta(minutes=10)
+    payload = {
+        "jti": str(uuid4()),
+        "state": state,
+        "code_verifier": code_verifier,
+        "nonce": nonce,
+        "iat": int(now.timestamp()),
+        "exp": int(expire.timestamp()),
+        "iss": "codeatlas",
+        "type": "oauth_flow",
+    }
+    return jwt.encode(
+        payload,
+        app_settings.jwt_secret_key,
+        algorithm=app_settings.jwt_algorithm,
+    )
+
+
+def decode_oauth_state_token(
+    token: str,
+    settings: Settings | None = None,
+) -> dict[str, str | int]:
+    """Decode and validate a temporary OAuth state token."""
+    app_settings = settings or get_settings()
+    try:
+        payload = jwt.decode(
+            token,
+            app_settings.jwt_secret_key,
+            algorithms=[app_settings.jwt_algorithm],
+            issuer="codeatlas",
+            options={"require": ["jti", "state", "code_verifier", "nonce", "exp", "iat", "iss"]},
+        )
+        if payload.get("type") != "oauth_flow":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid OAuth state type.",
+            )
+        return payload
+    except jwt.ExpiredSignatureError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="OAuth authorization flow expired. Please try again.",
+        ) from exc
+    except jwt.InvalidTokenError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid OAuth state parameter.",
+        ) from exc
 
 
 def generate_secure_random_token(nbytes: int = 48) -> str:

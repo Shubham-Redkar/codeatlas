@@ -463,3 +463,135 @@ async def test_logout_user_session() -> None:
     ):
         await logout_user_session(session, "raw_token")
         mock_revoke.assert_not_called()
+
+
+def test_validate_google_id_token_missing_client_id() -> None:
+    from app.core.config import Settings
+    from app.services.auth import validate_google_id_token
+
+    settings = Settings(
+        app_name="Test",
+        environment="testing",
+        log_level="INFO",
+        database_url="postgresql+asyncpg://codeatlas:codeatlas@localhost:5432/codeatlas_test",
+        ollama_base_url="http://localhost:11434",
+        ollama_embedding_model="test-embed",
+        ollama_llm_model="test-llm",
+        google_client_id=None,
+    )
+    with pytest.raises(HTTPException) as exc:
+        validate_google_id_token("fake-token", "nonce-123", settings=settings)
+    assert exc.value.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR
+
+
+def test_validate_google_id_token_validation_rules() -> None:
+    from app.core.config import Settings
+    from app.services.auth import validate_google_id_token
+
+    settings = Settings(
+        app_name="Test",
+        environment="testing",
+        log_level="INFO",
+        database_url="postgresql+asyncpg://codeatlas:codeatlas@localhost:5432/codeatlas_test",
+        ollama_base_url="http://localhost:11434",
+        ollama_embedding_model="test-embed",
+        ollama_llm_model="test-llm",
+        google_client_id="test-client-id.apps.googleusercontent.com",
+    )
+
+    mock_key = MagicMock()
+    mock_key.key = "test-public-key"
+    mock_jwks = MagicMock()
+    mock_jwks.get_signing_key_from_jwt.return_value = mock_key
+
+    # 1. Invalid signature / PyJWTError
+    with patch("jwt.decode", side_effect=jwt.PyJWTError("bad sig")):
+        with pytest.raises(HTTPException) as exc:
+            validate_google_id_token(
+                "bad-token", "nonce-1", settings=settings, jwks_client=mock_jwks
+            )
+        assert exc.value.status_code == status.HTTP_401_UNAUTHORIZED
+        assert "Invalid Google ID token" in exc.value.detail
+
+    # 2. Issuer mismatch
+    with patch(
+        "jwt.decode",
+        return_value={
+            "iss": "https://evil.com",
+            "nonce": "nonce-1",
+            "sub": "1",
+            "email": "a@b.com",
+            "email_verified": True,
+        },
+    ):
+        with pytest.raises(HTTPException) as exc:
+            validate_google_id_token("token", "nonce-1", settings=settings, jwks_client=mock_jwks)
+        assert exc.value.status_code == status.HTTP_401_UNAUTHORIZED
+        assert "Invalid Google ID token issuer" in exc.value.detail
+
+    # 3. Nonce mismatch
+    with patch(
+        "jwt.decode",
+        return_value={
+            "iss": "https://accounts.google.com",
+            "nonce": "wrong-nonce",
+            "sub": "1",
+            "email": "a@b.com",
+            "email_verified": True,
+        },
+    ):
+        with pytest.raises(HTTPException) as exc:
+            validate_google_id_token(
+                "token", "expected-nonce", settings=settings, jwks_client=mock_jwks
+            )
+        assert exc.value.status_code == status.HTTP_400_BAD_REQUEST
+        assert "mismatched OAuth nonce" in exc.value.detail
+
+    # 4. Missing sub or email
+    with patch(
+        "jwt.decode",
+        return_value={
+            "iss": "https://accounts.google.com",
+            "nonce": "nonce-ok",
+            "sub": "",
+            "email": "a@b.com",
+            "email_verified": True,
+        },
+    ):
+        with pytest.raises(HTTPException) as exc:
+            validate_google_id_token("token", "nonce-ok", settings=settings, jwks_client=mock_jwks)
+        assert exc.value.status_code == status.HTTP_400_BAD_REQUEST
+        assert "missing required subject or email" in exc.value.detail
+
+    # 5. Unverified email
+    with patch(
+        "jwt.decode",
+        return_value={
+            "iss": "https://accounts.google.com",
+            "nonce": "nonce-ok",
+            "sub": "123",
+            "email": "a@b.com",
+            "email_verified": False,
+        },
+    ):
+        with pytest.raises(HTTPException) as exc:
+            validate_google_id_token("token", "nonce-ok", settings=settings, jwks_client=mock_jwks)
+        assert exc.value.status_code == status.HTTP_400_BAD_REQUEST
+        assert "Google email address is not verified" in exc.value.detail
+
+    # 6. Valid token success
+    valid_payload = {
+        "iss": "https://accounts.google.com",
+        "aud": settings.google_client_id,
+        "nonce": "nonce-ok",
+        "sub": "google-sub-valid",
+        "email": "verified@gmail.com",
+        "email_verified": True,
+        "name": "Verified User",
+    }
+    with patch("jwt.decode", return_value=valid_payload):
+        payload = validate_google_id_token(
+            "token", "nonce-ok", settings=settings, jwks_client=mock_jwks
+        )
+        assert payload["sub"] == "google-sub-valid"
+        assert payload["email"] == "verified@gmail.com"

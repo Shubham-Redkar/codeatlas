@@ -1,8 +1,10 @@
 from .auth import (
     authenticate_user,
+    handle_google_oauth_callback,
     logout_user_session,
     refresh_user_session,
     register_user,
+    validate_google_id_token,
 )
 from .citation_validation import (
     CitationStatus,
@@ -46,6 +48,7 @@ __all__ = [
     "get_symbol_impact",
     "get_transitive_dependencies",
     "get_transitive_dependents",
+    "handle_google_oauth_callback",
     "hybrid_search",
     "index_repository",
     "ingest_repository",
@@ -59,4 +62,5 @@ __all__ = [
     "validate_citations",
     "validate_commit_sha",
     "validate_file_path",
+    "validate_google_id_token",
 ]

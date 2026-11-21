@@ -38,12 +38,18 @@ from .symbol_relationship import (
     replace_symbol_relationships,
 )
 from .user import create_user, get_user_by_email, get_user_by_id
+from .user_identity import (
+    create_user_identity,
+    get_user_identities_by_user_id,
+    get_user_identity_by_provider,
+)
 
 __all__ = [
     "create_refresh_token",
     "create_repository",
     "create_repository_file",
     "create_user",
+    "create_user_identity",
     "delete_repository_file",
     "get_file_code_chunks",
     "get_file_dependencies",
@@ -64,6 +70,8 @@ __all__ = [
     "get_unembedded_code_chunks_page",
     "get_user_by_email",
     "get_user_by_id",
+    "get_user_identities_by_user_id",
+    "get_user_identity_by_provider",
     "replace_code_chunks",
     "replace_file_dependencies",
     "replace_symbol_relationships",
