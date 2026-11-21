@@ -43,7 +43,7 @@ export function CodeExplorer({
   const [selectedFile, setSelectedFile] = React.useState<RepositoryFileItem | null>(null);
   const [fileFilter, setFileFilter] = React.useState("");
 
-  const [fileContent, setFileContent] = React.useState<string>("");
+  const [fileContent, setFileContent] = React.useState<string | null>(null);
   const [isLoadingContent, setIsLoadingContent] = React.useState(false);
   const [contentError, setContentError] = React.useState<string | null>(null);
   const [retrievedSha, setRetrievedSha] = React.useState<string | null>(null);
@@ -97,7 +97,7 @@ export function CodeExplorer({
     if (!fileId || !repoId) {
       queueMicrotask(() => {
         if (!isSubscribed) return;
-        setFileContent("");
+        setFileContent(null);
         setContentError(null);
         setRetrievedSha(null);
         setIsLoadingContent(false);
@@ -110,6 +110,8 @@ export function CodeExplorer({
     queueMicrotask(() => {
       if (!isSubscribed) return;
       setIsLoadingContent(true);
+      setFileContent(null);
+      setRetrievedSha(null);
       setContentError(null);
     });
 
@@ -129,7 +131,7 @@ export function CodeExplorer({
             ? err.message
             : "Failed to retrieve source code.";
         setContentError(msg);
-        setFileContent("");
+        setFileContent(null);
       })
       .finally(() => {
         if (isSubscribed) {
@@ -409,7 +411,7 @@ export function CodeExplorer({
           {/* Monaco Editor Canvas Area */}
           <div className="relative flex-1 w-full min-h-[520px] lg:min-h-[560px] flex flex-col">
             <CodeEditor
-              value={fileContent}
+              value={selectedFile && !contentError ? fileContent : null}
               language={selectedFile ? detectMonacoLanguage(selectedFile.path, selectedFile.language) : "plaintext"}
               readOnly={true}
               height="100%"
@@ -432,9 +434,9 @@ export function CodeExplorer({
               <span>Spaces: 4</span>
               <span>UTF-8</span>
               <span className="text-primary font-medium">Read-Only</span>
-              {fileContent && (
+              {fileContent !== null && selectedFile && !contentError && (
                 <span className="hidden sm:inline">
-                  {fileContent.split("\n").length} lines
+                  {fileContent === "" ? "0 lines" : `${fileContent.split("\n").length} lines`}
                 </span>
               )}
             </div>

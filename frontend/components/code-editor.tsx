@@ -24,7 +24,7 @@ const MonacoEditor = dynamic(() => import("@monaco-editor/react"), {
 });
 
 export interface CodeEditorProps {
-  value?: string;
+  value?: string | null;
   language?: string;
   readOnly?: boolean;
   height?: string | number;
@@ -38,7 +38,7 @@ export interface CodeEditorProps {
 }
 
 export function CodeEditor({
-  value = "",
+  value,
   language = "plaintext",
   readOnly = true,
   height = "100%",
@@ -80,7 +80,7 @@ export function CodeEditor({
     [readOnly]
   );
 
-  const showPlaceholder = !value;
+  const showPlaceholder = value === null || value === undefined;
 
   return (
     <div
@@ -97,7 +97,7 @@ export function CodeEditor({
           height="100%"
           language={language}
           theme={effectiveTheme}
-          value={value}
+          value={value ?? ""}
           options={editorOptions}
           onMount={() => setIsEditorReady(true)}
         />
