@@ -24,6 +24,7 @@ import { RepositoryIngestionForm } from "./repository-ingestion-form";
 import { ReasoningInterface } from "./reasoning-interface";
 import { CodeExplorer } from "./code-explorer";
 import { DependencyGraph } from "./dependency-graph";
+import { useAuth } from "@/lib/auth-context";
 
 const SECTION_ICONS = {
   repositories: FolderGit2,
@@ -33,6 +34,7 @@ const SECTION_ICONS = {
 };
 
 export function WorkspaceShell() {
+  const { isAuthenticated } = useAuth();
   const [activeSection, setActiveSection] =
     React.useState<WorkspaceSection>("repositories");
   const [activeRepository, setActiveRepository] =
@@ -40,9 +42,25 @@ export function WorkspaceShell() {
   const [isMobileNavOpen, setIsMobileNavOpen] = React.useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = React.useState(false);
 
-  // Restore activeRepository from localStorage on client mount
+  // Restore activeRepository from localStorage on client mount only if authenticated
   React.useEffect(() => {
     let isMounted = true;
+    if (!isAuthenticated) {
+      queueMicrotask(() => {
+        if (isMounted) {
+          setActiveRepository(null);
+        }
+      });
+      try {
+        localStorage.removeItem("codeatlas-active-repo");
+      } catch {
+        // Ignore localStorage errors
+      }
+      return () => {
+        isMounted = false;
+      };
+    }
+
     try {
       const stored = localStorage.getItem("codeatlas-active-repo");
       if (stored) {
@@ -61,7 +79,7 @@ export function WorkspaceShell() {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [isAuthenticated]);
 
   // Initialize responsive sidebar collapse state on tablet screens (768px <= width < 1024px)
   React.useEffect(() => {
