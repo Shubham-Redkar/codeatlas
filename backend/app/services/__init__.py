@@ -1,5 +1,7 @@
 from .auth import (
     authenticate_user,
+    extract_verified_github_email,
+    handle_github_oauth_callback,
     handle_google_oauth_callback,
     logout_user_session,
     refresh_user_session,
@@ -40,6 +42,7 @@ __all__ = [
     "answer_code_question",
     "authenticate_user",
     "extract_and_validate_citations",
+    "extract_verified_github_email",
     "fetch_github_blob_content",
     "fetch_github_file_content",
     "get_file_dependency_details",
@@ -48,6 +51,7 @@ __all__ = [
     "get_symbol_impact",
     "get_transitive_dependencies",
     "get_transitive_dependents",
+    "handle_github_oauth_callback",
     "handle_google_oauth_callback",
     "hybrid_search",
     "index_repository",

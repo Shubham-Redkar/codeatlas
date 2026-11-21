@@ -23,6 +23,7 @@ from ...schemas.auth import (
 )
 from ...services.auth import (
     authenticate_user,
+    handle_github_oauth_callback,
     handle_google_oauth_callback,
     logout_user_session,
     refresh_user_session,
@@ -437,6 +438,266 @@ async def google_auth_callback(
         )
 
     # Success: set HttpOnly refresh token cookie, clear state cookie, and redirect to frontend
+    frontend_callback = f"{settings.frontend_origin.rstrip('/')}/auth/callback"
+    resp = RedirectResponse(
+        url=frontend_callback,
+        status_code=status.HTTP_307_TEMPORARY_REDIRECT,
+    )
+    _set_refresh_cookie(resp, raw_refresh_token)
+    _delete_oauth_state_cookie(resp)
+    return resp
+
+
+@router.get(
+    "/github/start",
+    status_code=status.HTTP_307_TEMPORARY_REDIRECT,
+    response_class=RedirectResponse,
+)
+async def github_auth_start() -> Response:
+    """
+    Initiate GitHub OAuth 2.0 Web Application Flow.
+
+    Generates random state and binds it in a signed HttpOnly temporary state cookie.
+    Redirects the browser to GitHub's OAuth authorization endpoint requesting minimal scopes:
+    'read:user user:email' (strictly read-only identity, zero repository permissions).
+    """
+    settings = get_settings()
+    if not settings.github_client_id:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="GitHub OAuth is not configured on the server (missing client ID).",
+        )
+
+    code_verifier, code_challenge = generate_pkce_pair()
+    state = generate_secure_random_token(32)
+    nonce = generate_secure_random_token(32)
+
+    state_token = create_oauth_state_token(
+        state=state,
+        code_verifier=code_verifier,
+        nonce=nonce,
+        settings=settings,
+    )
+
+    params = {
+        "client_id": settings.github_client_id,
+        "redirect_uri": settings.github_redirect_uri,
+        "scope": "read:user user:email",
+        "state": state,
+        "allow_signup": "true",
+    }
+    github_auth_url = f"https://github.com/login/oauth/authorize?{urlencode(params)}"
+
+    is_secure = settings.frontend_origin.startswith("https")
+    response = RedirectResponse(
+        url=github_auth_url,
+        status_code=status.HTTP_307_TEMPORARY_REDIRECT,
+    )
+    response.set_cookie(
+        key=OAUTH_STATE_COOKIE,
+        value=state_token,
+        max_age=600,
+        expires=600,
+        path=COOKIE_PATH,
+        httponly=True,
+        samesite="lax",
+        secure=is_secure,
+    )
+    return response
+
+
+@router.get(
+    "/github/callback",
+    status_code=status.HTTP_307_TEMPORARY_REDIRECT,
+    response_class=RedirectResponse,
+)
+async def github_auth_callback(
+    request: Request,
+    session: SessionDep,
+    code: str | None = None,
+    state: str | None = None,
+    error: str | None = None,
+    error_description: str | None = None,
+    oauth_state_cookie: Annotated[str | None, Cookie(alias=OAUTH_STATE_COOKIE)] = None,
+    user_agent: Annotated[str | None, Header(alias="user-agent")] = None,
+) -> Response:
+    """
+    Process GitHub OAuth 2.0 authorization code callback.
+
+    Validates state cookie and one-time JTI, exchanges authorization code with GitHub,
+    retrieves authenticated identity and verified email, and establishes a CodeAtlas session.
+    """
+    settings = get_settings()
+
+    # 1. Handle user cancellation or GitHub OAuth errors
+    if error:
+        logger.warning(
+            "GitHub OAuth authorization returned error: %s (%s)",
+            error,
+            error_description,
+        )
+        if error == "access_denied":
+            resp = _error_redirect(
+                settings,
+                "github_access_denied",
+                "GitHub authorization was cancelled or denied.",
+            )
+        else:
+            resp = _error_redirect(
+                settings,
+                "github_auth_failed",
+                error_description or f"GitHub returned error: {error}",
+            )
+        _delete_oauth_state_cookie(resp)
+        return resp
+
+    # 2. Validate essential parameters
+    if not code or not state:
+        resp = _error_redirect(
+            settings,
+            "missing_parameters",
+            "Missing authorization code or state parameter from GitHub.",
+        )
+        _delete_oauth_state_cookie(resp)
+        return resp
+
+    if not oauth_state_cookie:
+        resp = _error_redirect(
+            settings,
+            "missing_state_cookie",
+            "OAuth session state cookie is missing or expired. Please try signing in again.",
+        )
+        _delete_oauth_state_cookie(resp)
+        return resp
+
+    # 3. Decode and validate state token
+    try:
+        state_payload = decode_oauth_state_token(oauth_state_cookie, settings)
+    except HTTPException as exc:
+        resp = _error_redirect(settings, "invalid_state", str(exc.detail))
+        _delete_oauth_state_cookie(resp)
+        return resp
+
+    # 4. Verify state parameter match
+    if state != state_payload.get("state"):
+        logger.warning(
+            "GitHub OAuth state mismatch. Query: %s, Cookie: %s",
+            state,
+            state_payload.get("state"),
+        )
+        resp = _error_redirect(
+            settings,
+            "state_mismatch",
+            "OAuth state parameter does not match the initiating session.",
+        )
+        _delete_oauth_state_cookie(resp)
+        return resp
+
+    # 5. Enforce single-use replay defense
+    jti = str(state_payload.get("jti", ""))
+    exp = int(state_payload.get("exp", 0))
+    if not consume_oauth_state(jti, exp):
+        logger.warning("GitHub OAuth state token replay attempted: jti=%s", jti)
+        resp = _error_redirect(
+            settings,
+            "state_already_consumed",
+            (
+                "This authorization request has already been processed or expired. "
+                "Please sign in again."
+            ),
+        )
+        _delete_oauth_state_cookie(resp)
+        return resp
+
+    # 6. Exchange code for access token with GitHub
+    token_url = "https://github.com/login/oauth/access_token"
+    token_payload = {
+        "client_id": settings.github_client_id,
+        "client_secret": settings.github_client_secret,
+        "code": code,
+        "redirect_uri": settings.github_redirect_uri,
+    }
+    headers = {"Accept": "application/json"}
+
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as http_client:
+            token_res = await http_client.post(token_url, data=token_payload, headers=headers)
+            if token_res.status_code != 200:
+                logger.error(
+                    "GitHub token exchange returned HTTP %s: %s",
+                    token_res.status_code,
+                    token_res.text,
+                )
+                resp = _error_redirect(
+                    settings,
+                    "github_token_exchange_failed",
+                    "Failed to exchange authorization code with GitHub.",
+                )
+                _delete_oauth_state_cookie(resp)
+                return resp
+            token_json = token_res.json()
+    except Exception as exc:
+        logger.exception("Network error during GitHub token exchange: %s", exc)
+        resp = _error_redirect(
+            settings,
+            "network_error",
+            "Could not connect to GitHub authentication service.",
+        )
+        _delete_oauth_state_cookie(resp)
+        return resp
+
+    if "error" in token_json:
+        gh_error = token_json.get("error_description") or token_json.get("error")
+        logger.error("GitHub token endpoint returned error: %s", gh_error)
+        resp = _error_redirect(
+            settings,
+            "github_token_exchange_failed",
+            str(gh_error),
+        )
+        _delete_oauth_state_cookie(resp)
+        return resp
+
+    github_access_token = token_json.get("access_token")
+    if not github_access_token:
+        resp = _error_redirect(
+            settings,
+            "missing_access_token",
+            "GitHub did not return an access token.",
+        )
+        _delete_oauth_state_cookie(resp)
+        return resp
+
+    # 7. Process identity and issue CodeAtlas session
+    client_ip = request.client.host if request.client else None
+    try:
+        user, access_token, raw_refresh_token, expires_in = await handle_github_oauth_callback(
+            session=session,
+            github_access_token=github_access_token,
+            user_agent=user_agent,
+            ip_address=client_ip,
+            settings=settings,
+        )
+    except HTTPException as exc:
+        resp = _error_redirect(
+            settings,
+            "account_collision"
+            if exc.status_code == status.HTTP_409_CONFLICT
+            else "github_identity_unavailable",
+            str(exc.detail),
+        )
+        _delete_oauth_state_cookie(resp)
+        return resp
+    except Exception as exc:
+        logger.exception("Unexpected error processing GitHub OAuth callback: %s", exc)
+        resp = _error_redirect(
+            settings,
+            "server_error",
+            "An internal error occurred during authentication.",
+        )
+        _delete_oauth_state_cookie(resp)
+        return resp
+
+    # 8. Success: set refresh cookie, clear state cookie, redirect to frontend callback
     frontend_callback = f"{settings.frontend_origin.rstrip('/')}/auth/callback"
     resp = RedirectResponse(
         url=frontend_callback,

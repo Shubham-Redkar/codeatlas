@@ -96,6 +96,30 @@ class Settings(BaseSettings):
         ),
     )
 
+    github_client_id: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "github_client_id",
+            "GITHUB_CLIENT_ID",
+        ),
+    )
+
+    github_client_secret: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "github_client_secret",
+            "GITHUB_CLIENT_SECRET",
+        ),
+    )
+
+    github_redirect_uri: str = Field(
+        default="http://localhost:8000/api/v1/auth/github/callback",
+        validation_alias=AliasChoices(
+            "github_redirect_uri",
+            "GITHUB_REDIRECT_URI",
+        ),
+    )
+
     model_config = SettingsConfigDict(
         env_file=(BACKEND_DIR / ".env"),
         env_file_encoding="utf-8",

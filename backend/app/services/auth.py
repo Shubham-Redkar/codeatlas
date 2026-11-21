@@ -2,6 +2,7 @@ import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import httpx
 import jwt
 from fastapi import HTTPException, status
 from jwt import PyJWKClient
@@ -423,6 +424,215 @@ async def handle_google_oauth_callback(
             provider="google",
             provider_user_id=provider_user_id,
             provider_email=email_clean,
+            is_email_verified=True,
+        )
+
+    # Issue refresh token session
+    raw_refresh_token = generate_secure_random_token()
+    token_hash = hash_token(raw_refresh_token)
+    expires_at = datetime.now(UTC) + timedelta(days=cfg.jwt_refresh_token_expire_days)
+
+    await create_refresh_token(
+        session=session,
+        user_id=user.id,
+        token_hash=token_hash,
+        expires_at=expires_at,
+        user_agent=user_agent,
+        ip_address=ip_address,
+    )
+    await session.commit()
+
+    # Issue access token
+    access_token = create_access_token(
+        user_id=user.id,
+        email=user.email,
+        settings=cfg,
+    )
+    expires_in = cfg.jwt_access_token_expire_minutes * 60
+
+    return user, access_token, raw_refresh_token, expires_in
+
+
+# ============================================================================
+# GitHub OAuth 2.0 Integration
+# ============================================================================
+
+GITHUB_API_BASE_URL = "https://api.github.com"
+GITHUB_USER_ENDPOINT = f"{GITHUB_API_BASE_URL}/user"
+GITHUB_EMAILS_ENDPOINT = f"{GITHUB_API_BASE_URL}/user/emails"
+
+
+def extract_verified_github_email(
+    emails_data: list[dict[str, Any]],
+    fallback_email: str | None = None,
+) -> str:
+    """
+    Select and validate a verified email address from GitHub's user emails payload.
+
+    Priority:
+    1. Primary and verified email.
+    2. Any verified email.
+    3. If neither, raises HTTPException 400.
+    """
+    if not isinstance(emails_data, list):
+        emails_data = []
+
+    verified_emails: list[dict[str, Any]] = [
+        e
+        for e in emails_data
+        if isinstance(e, dict) and e.get("verified") is True and e.get("email")
+    ]
+
+    # 1. Primary verified email
+    for entry in verified_emails:
+        if entry.get("primary") is True:
+            return str(entry["email"]).strip().lower()
+
+    # 2. Any verified email
+    if verified_emails:
+        return str(verified_emails[0]["email"]).strip().lower()
+
+    # Fallback to public email if verified in emails list
+    if fallback_email:
+        clean_fallback = fallback_email.strip().lower()
+        for entry in verified_emails:
+            if str(entry["email"]).strip().lower() == clean_fallback:
+                return clean_fallback
+
+    logger.warning("GitHub authentication failed: no verified email address found.")
+    raise HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail=(
+            "No verified email address found on your GitHub account. "
+            "Please verify an email address on GitHub to continue."
+        ),
+    )
+
+
+async def handle_github_oauth_callback(
+    session: AsyncSession,
+    github_access_token: str,
+    user_agent: str | None = None,
+    ip_address: str | None = None,
+    settings: Settings | None = None,
+    http_client: httpx.AsyncClient | None = None,
+) -> tuple[User, str, str, int]:
+    """
+    Process GitHub OAuth callback:
+    1. Retrieve authenticated GitHub user profile using GitHub access token.
+    2. Retrieve verified user email addresses from GitHub API.
+    3. Look up existing identity by (provider='github', provider_user_id=numeric_id).
+    4. If found, issue CodeAtlas session tokens.
+    5. If not found:
+       - Check for email collision with existing account -> HTTP 409 Conflict.
+       - Otherwise, create passwordless User and UserIdentity -> issue session tokens.
+    """
+    cfg = settings or get_settings()
+
+    headers = {
+        "Authorization": f"Bearer {github_access_token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "CodeAtlas-Auth",
+    }
+
+    async def _fetch_github_profile(
+        client: httpx.AsyncClient,
+    ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        user_res = await client.get(GITHUB_USER_ENDPOINT, headers=headers)
+        if user_res.status_code != 200:
+            logger.error("GitHub /user API returned %s: %s", user_res.status_code, user_res.text)
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Failed to retrieve GitHub user profile.",
+            )
+        user_data = user_res.json()
+
+        emails_res = await client.get(GITHUB_EMAILS_ENDPOINT, headers=headers)
+        if emails_res.status_code != 200:
+            logger.error(
+                "GitHub /user/emails API returned %s: %s",
+                emails_res.status_code,
+                emails_res.text,
+            )
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Failed to retrieve GitHub user email addresses.",
+            )
+        emails_data = emails_res.json()
+        return user_data, emails_data
+
+    if http_client is not None:
+        user_data, emails_data = await _fetch_github_profile(http_client)
+    else:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            user_data, emails_data = await _fetch_github_profile(client)
+
+    github_numeric_id = user_data.get("id")
+    if not github_numeric_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="GitHub response did not contain a valid user ID.",
+        )
+
+    provider_user_id = str(github_numeric_id).strip()
+    verified_email = extract_verified_github_email(
+        emails_data=emails_data,
+        fallback_email=user_data.get("email"),
+    )
+    name = user_data.get("name") or user_data.get("login") or verified_email.split("@")[0]
+
+    identity = await get_user_identity_by_provider(
+        session=session,
+        provider="github",
+        provider_user_id=provider_user_id,
+    )
+
+    if identity is not None:
+        user = await get_user_by_id(session, identity.user_id)
+        if user is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Associated user account not found.",
+            )
+        if not user.is_active:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="This user account is inactive.",
+            )
+        identity.provider_email = verified_email
+        identity.is_email_verified = True
+        await session.flush()
+    else:
+        # Strict collision check: Never auto-link OAuth identities by matching email
+        existing_user = await get_user_by_email(session, verified_email)
+        if existing_user is not None:
+            logger.warning(
+                "OAuth collision: email %s already registered under different identity.",
+                verified_email,
+            )
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    "An account with this email address already exists. "
+                    "Please sign in using your existing email and password."
+                ),
+            )
+
+        user = await create_user(
+            session=session,
+            email=verified_email,
+            hashed_password=None,
+            display_name=str(name).strip(),
+            is_verified=True,
+        )
+
+        await create_user_identity(
+            session=session,
+            user_id=user.id,
+            provider="github",
+            provider_user_id=provider_user_id,
+            provider_email=verified_email,
             is_email_verified=True,
         )
 

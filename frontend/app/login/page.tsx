@@ -19,6 +19,7 @@ import { Input } from "@/components/ui/input";
 import { AuthBrandPanel } from "@/components/auth-brand-panel";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { GoogleIcon } from "@/components/google-icon";
+import { GitHubIcon } from "@/components/github-icon";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -127,15 +128,25 @@ export default function LoginPage() {
             </div>
           )}
 
-          {/* Social Sign-In: Google OAuth */}
+          {/* Social Sign-In: Google & GitHub OAuth */}
           <div className="space-y-4">
-            <a
-              href="/api/backend/api/v1/auth/google/start"
-              className="w-full flex items-center justify-center gap-2.5 h-10 px-4 rounded-xl border border-border/80 dark:border-[#26364D] bg-background/80 dark:bg-[#172338] text-sm font-medium text-foreground hover:bg-muted/60 dark:hover:bg-[#1D2B42] hover:border-border transition-all shadow-2xs group"
-            >
-              <GoogleIcon className="h-4 w-4" />
-              <span>Continue with Google</span>
-            </a>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <a
+                href="/api/backend/api/v1/auth/google/start"
+                className="w-full flex items-center justify-center gap-2 h-10 px-3 rounded-xl border border-border/80 dark:border-[#26364D] bg-background/80 dark:bg-[#172338] text-xs font-medium text-foreground hover:bg-muted/60 dark:hover:bg-[#1D2B42] hover:border-border transition-all shadow-2xs group"
+              >
+                <GoogleIcon className="h-4 w-4 shrink-0" />
+                <span>Google</span>
+              </a>
+
+              <a
+                href="/api/backend/api/v1/auth/github/start"
+                className="w-full flex items-center justify-center gap-2 h-10 px-3 rounded-xl border border-border/80 dark:border-[#26364D] bg-background/80 dark:bg-[#172338] text-xs font-medium text-foreground hover:bg-muted/60 dark:hover:bg-[#1D2B42] hover:border-border transition-all shadow-2xs group"
+              >
+                <GitHubIcon className="h-4 w-4 shrink-0 text-foreground" />
+                <span>GitHub</span>
+              </a>
+            </div>
 
             <div className="relative flex items-center justify-center">
               <div className="border-t border-border/80 dark:border-[#26364D] w-full" />

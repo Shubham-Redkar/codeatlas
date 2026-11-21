@@ -25,7 +25,13 @@ function CallbackContent() {
         "An account with this email address already exists. Please sign in with your email and password."
       );
     }
-    return detailParam || "Google authentication could not be completed. Please try again.";
+    if (errorParam === "github_access_denied") {
+      return detailParam || "GitHub authorization was cancelled or denied.";
+    }
+    if (errorParam === "github_email_unavailable") {
+      return detailParam || "No verified email found on your GitHub account. Please verify your email on GitHub to continue.";
+    }
+    return detailParam || "Authentication could not be completed. Please try again.";
   }, [errorParam, detailParam]);
 
   const [asyncError, setAsyncError] = React.useState<string | null>(null);
