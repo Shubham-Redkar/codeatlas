@@ -2,7 +2,10 @@ from .code_chunk import (
     get_file_code_chunks,
     get_repository_code_chunks,
     get_repository_code_chunks_by_ids,
+    get_unembedded_code_chunks,
+    get_unembedded_code_chunks_page,
     replace_code_chunks,
+    reset_repository_embeddings,
     search_similar_code_chunks,
     update_code_chunk_embeddings,
 )
@@ -14,7 +17,14 @@ from .file_dependency import (
     get_repository_files_by_paths,
     replace_file_dependencies,
 )
-from .repository import create_repository, get_repository
+from .refresh_token import (
+    create_refresh_token,
+    get_refresh_token_by_hash,
+    revoke_all_user_sessions,
+    revoke_refresh_token,
+    revoke_token_family,
+)
+from .repository import create_repository, get_repositories_for_user, get_repository
 from .repository_file import (
     create_repository_file,
     delete_repository_file,
@@ -27,29 +37,42 @@ from .symbol_relationship import (
     get_repository_symbol_relationships,
     replace_symbol_relationships,
 )
+from .user import create_user, get_user_by_email, get_user_by_id
 
 __all__ = [
+    "create_refresh_token",
     "create_repository",
     "create_repository_file",
+    "create_user",
     "delete_repository_file",
     "get_file_code_chunks",
     "get_file_dependencies",
     "get_file_dependents",
     "get_indexed_files",
+    "get_refresh_token_by_hash",
+    "get_repositories_for_user",
     "get_repository",
-    "get_repository_files",
     "get_repository_code_chunks",
     "get_repository_code_chunks_by_ids",
     "get_repository_dependencies",
-    "get_repository_files_by_paths",
     "get_repository_file",
-    "get_repository_symbols",
+    "get_repository_files",
+    "get_repository_files_by_paths",
     "get_repository_symbol_relationships",
-    "update_code_chunk_embeddings",
-    "update_repository_file",
+    "get_repository_symbols",
+    "get_unembedded_code_chunks",
+    "get_unembedded_code_chunks_page",
+    "get_user_by_email",
+    "get_user_by_id",
     "replace_code_chunks",
     "replace_file_dependencies",
-    "replace_symbols",
     "replace_symbol_relationships",
+    "replace_symbols",
+    "reset_repository_embeddings",
+    "revoke_all_user_sessions",
+    "revoke_refresh_token",
+    "revoke_token_family",
     "search_similar_code_chunks",
+    "update_code_chunk_embeddings",
+    "update_repository_file",
 ]

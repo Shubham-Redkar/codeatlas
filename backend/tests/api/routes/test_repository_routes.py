@@ -8,11 +8,20 @@ from httpx import ASGITransport, AsyncClient
 from pydantic import HttpUrl
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.dependencies import get_db
+from app.api.dependencies import get_current_user, get_db
 from app.api.routes import repositories
 from app.core.exceptions import GitCloneError
+from app.database.models.user import User
 from app.main import app as fastapi_app
 from app.schemas.repositories import RepositoryCreateRequest
+
+TEST_USER = User(
+    id=UUID("00000000-0000-0000-0000-000000000001"),
+    email="testuser@example.com",
+    display_name="Test User",
+    hashed_password="hash",
+    is_active=True,
+)
 
 
 @pytest.mark.asyncio
@@ -23,6 +32,7 @@ async def test_create_repository_success(monkeypatch):
         name="example-repo",
         url=HttpUrl("https://github.com/example/example-repo"),
         branch="main",
+        user_id=TEST_USER.id,
     )
     file_count = 12
 
@@ -38,6 +48,7 @@ async def test_create_repository_success(monkeypatch):
     response = await repositories.create_repository(
         request=request,
         session=session,
+        current_user=TEST_USER,
     )
 
     assert response.id == UUID("12345678-1234-5678-1234-567812345678")
@@ -50,6 +61,7 @@ async def test_create_repository_success(monkeypatch):
         session=session,
         url="https://github.com/example/example-repo",
         branch="main",
+        user_id=TEST_USER.id,
     )
 
 
@@ -74,12 +86,14 @@ async def test_create_repository_propagates_ingestion_error(monkeypatch):
         await repositories.create_repository(
             request=request,
             session=session,
+            current_user=TEST_USER,
         )
 
     mock_ingest.assert_awaited_once_with(
         session=session,
         url="https://github.com/example/example-repo",
         branch="main",
+        user_id=TEST_USER.id,
     )
 
 
@@ -90,10 +104,18 @@ async def api_client(monkeypatch):
     async def override_get_db():
         yield None
 
+    async def override_get_current_user():
+        return TEST_USER
+
     monkeypatch.setitem(
         fastapi_app.dependency_overrides,
         get_db,
         override_get_db,
+    )
+    monkeypatch.setitem(
+        fastapi_app.dependency_overrides,
+        get_current_user,
+        override_get_current_user,
     )
 
     transport = ASGITransport(
@@ -212,7 +234,7 @@ async def test_list_repository_files_endpoint_success(
     """Returns HTTP 200 with list of repository files."""
     repo_id = UUID("12345678-1234-5678-1234-567812345678")
     file_id = UUID("87654321-4321-8765-4321-876543210987")
-    mock_repo = SimpleNamespace(id=repo_id, name="example")
+    mock_repo = SimpleNamespace(id=repo_id, name="example", user_id=TEST_USER.id)
     mock_file = SimpleNamespace(
         id=file_id,
         path="app/main.py",

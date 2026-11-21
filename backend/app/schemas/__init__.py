@@ -1,3 +1,9 @@
+from .auth import (
+    TokenResponse,
+    UserLoginRequest,
+    UserRegisterRequest,
+    UserResponse,
+)
 from .dependency_graph import FileDependencyResponse
 from .reasoning import (
     CodeQueryRequest,
@@ -14,5 +20,9 @@ __all__ = [
     "RepositoryCreateRequest",
     "RepositoryResponse",
     "RetrievedSourceResponse",
+    "TokenResponse",
+    "UserLoginRequest",
+    "UserRegisterRequest",
+    "UserResponse",
     "ValidatedCitationResponse",
 ]

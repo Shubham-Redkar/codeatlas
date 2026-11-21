@@ -3,7 +3,12 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, status
 from pydantic import HttpUrl
 
-from ...database.repositories import get_repository, get_repository_files
+from ...database.models import Repository, User
+from ...database.repositories import (
+    get_repositories_for_user,
+    get_repository,
+    get_repository_files,
+)
 from ...schemas.reasoning import (
     CodeQueryRequest,
     CodeQueryResponse,
@@ -21,12 +26,28 @@ from ...services import (
     get_repository_file_content,
     ingest_repository,
 )
-from ..dependencies import SessionDep
+from ..dependencies import CurrentUserDep, HttpClientDep, SessionDep
 
 router = APIRouter(
     prefix="/repositories",
     tags=["repositories"],
 )
+
+
+def _check_repository_access(
+    repository: Repository | None,
+    current_user: User,
+) -> Repository:
+    """Ensure repository exists, has non-null ownership, and belongs to the authenticated user.
+    Returns HTTP 404 if repository does not exist, has NULL ownership, or belongs to
+    another user, preventing repository enumeration.
+    """
+    if repository is None or repository.user_id is None or repository.user_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Repository not found.",
+        )
+    return repository
 
 
 @router.post(
@@ -37,12 +58,14 @@ router = APIRouter(
 async def create_repository(
     request: RepositoryCreateRequest,
     session: SessionDep,
+    current_user: CurrentUserDep,
 ) -> RepositoryResponse:
-    """Create and index a Git repository."""
+    """Create and index a Git repository owned by the authenticated user."""
     repository, file_count = await ingest_repository(
         session=session,
         url=str(request.url),
         branch=request.branch,
+        user_id=current_user.id,
     )
 
     return RepositoryResponse(
@@ -56,6 +79,31 @@ async def create_repository(
 
 
 @router.get(
+    "",
+    response_model=list[RepositoryResponse],
+    status_code=status.HTTP_200_OK,
+)
+async def list_repositories(
+    session: SessionDep,
+    current_user: CurrentUserDep,
+) -> list[RepositoryResponse]:
+    """List all repositories owned by the authenticated user."""
+    repositories = await get_repositories_for_user(session=session, user_id=current_user.id)
+
+    return [
+        RepositoryResponse(
+            id=repo.id,
+            name=repo.name,
+            url=HttpUrl(repo.url),
+            branch=repo.branch,
+            file_count=len(repo.files) if getattr(repo, "files", None) else 0,
+            commit_sha=getattr(repo, "commit_sha", None),
+        )
+        for repo in repositories
+    ]
+
+
+@router.get(
     "/{repository_id}/files",
     response_model=list[RepositoryFileItemResponse],
     status_code=status.HTTP_200_OK,
@@ -63,14 +111,11 @@ async def create_repository(
 async def list_repository_files(
     repository_id: UUID,
     session: SessionDep,
+    current_user: CurrentUserDep,
 ) -> list[RepositoryFileItemResponse]:
-    """Return all indexed files for a repository."""
+    """Return all indexed files for a repository owned by the authenticated user."""
     repository = await get_repository(session, repository_id)
-    if repository is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Repository not found.",
-        )
+    _check_repository_access(repository, current_user)
 
     files = await get_repository_files(
         session=session,
@@ -97,9 +142,19 @@ async def get_repository_file_content_scoped(
     repository_id: UUID,
     file_id: UUID,
     session: SessionDep,
+    http_client: HttpClientDep,
+    current_user: CurrentUserDep,
 ) -> RepositoryFileContentResponse:
     """Return raw source code content for an indexed repository file."""
-    return await get_repository_file_content(session, file_id)
+    repository = await get_repository(session, repository_id)
+    _check_repository_access(repository, current_user)
+
+    return await get_repository_file_content(
+        session=session,
+        file_id=file_id,
+        repository_id=repository_id,
+        http_client=http_client,
+    )
 
 
 @router.post(
@@ -111,13 +166,19 @@ async def query_repository(
     repository_id: UUID,
     request: CodeQueryRequest,
     session: SessionDep,
+    http_client: HttpClientDep,
+    current_user: CurrentUserDep,
 ) -> CodeQueryResponse:
     """Answer a question about a repository using hybrid retrieval and LLM reasoning."""
+    repository = await get_repository(session, repository_id)
+    _check_repository_access(repository, current_user)
+
     response = await answer_code_question(
         session=session,
         repository_id=repository_id,
         query=request.query,
         limit=request.limit,
+        http_client=http_client,
     )
 
     return CodeQueryResponse(

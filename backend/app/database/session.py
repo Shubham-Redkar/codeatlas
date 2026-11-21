@@ -28,9 +28,17 @@ async_session_maker: async_sessionmaker[AsyncSession] = async_sessionmaker(
 async def get_db() -> AsyncGenerator[AsyncSession]:
     """
     Provide a database session for a request.
+    Automatically commits on successful completion, or rolls back on exception.
     """
     async with async_session_maker() as session:
-        yield session
+        try:
+            yield session
+            if session.is_active:
+                await session.commit()
+        except Exception:
+            if session.is_active:
+                await session.rollback()
+            raise
 
 
 async def check_database() -> None:

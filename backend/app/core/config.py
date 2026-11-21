@@ -52,6 +52,50 @@ class Settings(BaseSettings):
         ),
     )
 
+    jwt_secret_key: str = Field(
+        default="codeatlas-default-insecure-jwt-secret-key-min-32-chars-for-dev",
+        validation_alias=AliasChoices(
+            "jwt_secret_key",
+            "JWT_SECRET_KEY",
+        ),
+    )
+
+    jwt_algorithm: str = "HS256"
+    jwt_access_token_expire_minutes: int = 15
+    jwt_refresh_token_expire_days: int = 7
+
+    frontend_origin: str = Field(
+        default="http://localhost:3000",
+        validation_alias=AliasChoices(
+            "frontend_origin",
+            "FRONTEND_ORIGIN",
+        ),
+    )
+
+    google_client_id: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "google_client_id",
+            "GOOGLE_CLIENT_ID",
+        ),
+    )
+
+    google_client_secret: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "google_client_secret",
+            "GOOGLE_CLIENT_SECRET",
+        ),
+    )
+
+    google_redirect_uri: str = Field(
+        default="http://localhost:8000/api/v1/auth/google/callback",
+        validation_alias=AliasChoices(
+            "google_redirect_uri",
+            "GOOGLE_REDIRECT_URI",
+        ),
+    )
+
     model_config = SettingsConfigDict(
         env_file=(BACKEND_DIR / ".env"),
         env_file_encoding="utf-8",
