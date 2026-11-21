@@ -181,6 +181,8 @@ async def test_ingest_repository_success(monkeypatch):
         name="demo",
         url="https://github.com/user/demo.git",
         branch="main",
+        commit_sha=None,
+        user_id=None,
     )
     index.assert_awaited_once()
 

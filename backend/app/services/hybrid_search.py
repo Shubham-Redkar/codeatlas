@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from uuid import UUID
 
+import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.config import Settings, get_settings
@@ -120,6 +121,7 @@ async def hybrid_search(
     rrf_k: int = 60,
     rerank: bool = True,
     settings: Settings | None = None,
+    http_client: httpx.AsyncClient | None = None,
 ) -> list[HybridSearchResult]:
     """Execute hybrid code retrieval combining vector similarity and graph relationships."""
     if not query or not query.strip():
@@ -144,7 +146,7 @@ async def hybrid_search(
     app_settings = settings or get_settings()
 
     # 1. Generate query embedding
-    embeddings = await embed_chunks([clean_query], app_settings)
+    embeddings = await embed_chunks([clean_query], app_settings, http_client=http_client)
     query_embedding = embeddings[0]
 
     # 2. Vector similarity search

@@ -1,11 +1,11 @@
 from unittest.mock import AsyncMock
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
-from app.api.dependencies import get_db
+from app.api.dependencies import get_current_user, get_db
 from app.api.routes import repositories
 from app.core.exceptions import (
     CodeAtlasError,
@@ -16,9 +16,18 @@ from app.core.exceptions import (
     LLMResponseError,
     LLMTimeoutError,
 )
+from app.database.models.user import User
 from app.main import app as fastapi_app
 from app.services.citation_validation import CitationStatus, ValidatedCitation
 from app.services.reasoning import ReasoningResponse, RetrievedSource
+
+TEST_USER = User(
+    id=UUID("00000000-0000-0000-0000-000000000001"),
+    email="testuser@example.com",
+    display_name="Test User",
+    hashed_password="hash",
+    is_active=True,
+)
 
 
 def make_retrieved_source(
@@ -72,10 +81,30 @@ async def api_client(monkeypatch):
     async def override_get_db():
         yield None
 
+    async def override_get_current_user():
+        return TEST_USER
+
     monkeypatch.setitem(
         fastapi_app.dependency_overrides,
         get_db,
         override_get_db,
+    )
+    monkeypatch.setitem(
+        fastapi_app.dependency_overrides,
+        get_current_user,
+        override_get_current_user,
+    )
+
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(
+        repositories,
+        "get_repository",
+        AsyncMock(
+            side_effect=lambda s, rid: SimpleNamespace(
+                id=rid, name="test-repo", user_id=TEST_USER.id
+            )
+        ),
     )
 
     transport = ASGITransport(

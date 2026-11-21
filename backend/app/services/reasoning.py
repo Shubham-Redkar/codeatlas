@@ -1,6 +1,7 @@
 from dataclasses import dataclass, field
 from uuid import UUID
 
+import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.config import Settings, get_settings
@@ -74,6 +75,7 @@ async def answer_code_question(
     max_context_chars: int = DEFAULT_MAX_CONTEXT_CHARS,
     temperature: float = 0.0,
     settings: Settings | None = None,
+    http_client: httpx.AsyncClient | None = None,
 ) -> ReasoningResponse:
     """Answer a user question about a repository using hybrid retrieval and LLM reasoning.
 
@@ -112,6 +114,7 @@ async def answer_code_question(
         query=clean_query,
         limit=limit,
         settings=app_settings,
+        http_client=http_client,
     )
 
     # 2. Prompt Construction & Prompt-Included Result Identification

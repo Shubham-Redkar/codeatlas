@@ -160,6 +160,7 @@ async def test_answer_code_question_propagates_parameters_and_settings(
         query=query,
         limit=5,
         settings=mock_settings,
+        http_client=None,
     )
 
     # 2. generate_chat_completion called with settings and temperature
@@ -222,6 +223,7 @@ async def test_answer_code_question_uses_get_settings_by_default(
         query="test default settings",
         limit=10,
         settings=mock_settings,
+        http_client=None,
     )
     mock_completion.assert_awaited_once_with(
         messages=mock_completion.call_args[1]["messages"],

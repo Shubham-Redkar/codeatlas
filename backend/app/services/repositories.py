@@ -2,7 +2,9 @@ import asyncio
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlparse
+from uuid import UUID
 
+import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.exceptions import GitCloneError
@@ -35,6 +37,8 @@ async def ingest_repository(
     session: AsyncSession,
     url: str,
     branch: str | None = None,
+    http_client: httpx.AsyncClient | None = None,
+    user_id: UUID | None = None,
 ) -> tuple[Repository, int]:
     """
     Clone, index, and persist a Git repository.
@@ -70,12 +74,14 @@ async def ingest_repository(
                 url=url,
                 branch=actual_branch,
                 commit_sha=commit_sha,
+                user_id=user_id,
             )
 
         changes = await index_repository(
             session=session,
             repository=repository,
             repository_path=repository_path,
+            http_client=http_client,
         )
 
         file_count = sum(change.change_type is not FileChangeType.DELETED for change in changes)

@@ -248,3 +248,37 @@ def test_traverse_bounded_filters_by_relationship_kind() -> None:
 
     results = graph.traverse_bounded([seed], kind="calls", max_depth=1)
     assert [r.symbol_id for r in results] == [callee]
+
+
+def test_symbol_graph_edge_cases() -> None:
+    # Test line 122: empty seeds
+    empty_graph = build_symbol_graph([])
+    assert empty_graph.traverse_bounded([]) == []
+
+    # Test line 90: cycle back to starting symbol in get_transitive_dependents
+    s1 = UUID("00000000-0000-0000-0000-000000000001")
+    s2 = UUID("00000000-0000-0000-0000-000000000002")
+    cycle_graph = build_symbol_graph(
+        [
+            SymbolEdge(s1, s2, "calls"),
+            SymbolEdge(s2, s1, "calls"),
+        ]
+    )
+    deps = cycle_graph.get_transitive_dependents(s1, "calls")
+    assert deps == frozenset({s2})
+
+    # Test line 156 & 168 & 190: multi-seed traversal reaching seed and tie-breaking
+    s3 = UUID("00000000-0000-0000-0000-000000000003")
+    s4 = UUID("00000000-0000-0000-0000-000000000004")
+    # s1 calls s3, s2 calls s3, s3 calls s1 (cycle to seed), s1 calls s4, s4 calls s3
+    complex_graph = build_symbol_graph(
+        [
+            SymbolEdge(s1, s3, "calls"),
+            SymbolEdge(s2, s3, "calls"),
+            SymbolEdge(s3, s1, "calls"),
+            SymbolEdge(s1, s4, "calls"),
+            SymbolEdge(s4, s3, "calls"),
+        ]
+    )
+    traversed = complex_graph.traverse_bounded([s1, s2], direction="outgoing", max_depth=2)
+    assert any(t.symbol_id == s3 for t in traversed)

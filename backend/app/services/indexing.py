@@ -1,8 +1,11 @@
+import logging
 from pathlib import Path
 from uuid import UUID
 
+import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..core.config import Settings, get_settings
 from ..database.models import Repository
 from ..database.repositories import (
     create_repository_file,
@@ -10,10 +13,13 @@ from ..database.repositories import (
     get_indexed_files,
     get_repository_files_by_paths,
     get_repository_symbols,
+    get_unembedded_code_chunks_page,
     replace_code_chunks,
     replace_file_dependencies,
     replace_symbol_relationships,
     replace_symbols,
+    reset_repository_embeddings,
+    update_code_chunk_embeddings,
     update_repository_file,
 )
 from ..graph import build_python_dependency_graph, resolve_python_import
@@ -33,13 +39,17 @@ from ..parser import (
     extract_symbols,
     parse_source,
 )
-from ..retrieval import chunk_source
+from ..retrieval import chunk_source, embed_chunks
+
+logger = logging.getLogger(__name__)
 
 
 async def index_repository(
     session: AsyncSession,
     repository: Repository,
     repository_path: Path,
+    http_client: httpx.AsyncClient | None = None,
+    settings: Settings | None = None,
 ) -> list[FileChange]:
     """
     Synchronize repository file state with the database.
@@ -299,6 +309,119 @@ async def index_repository(
             session=session,
             repository_id=repository.id,
             dependencies=dependency_graph.dependencies,
+        )
+
+    # ---------------------------------------------------------------------------
+    # Phase B: Embedding Generation (Staged outside the structural transaction)
+    # ---------------------------------------------------------------------------
+    # IMPORTANT: SQLAlchemy 2.x uses autobegin=True by default.  After Phase A's
+    # session.begin() context exits (commit), the session._transaction is None.
+    # Any call to session.execute() will begin a new IMPLICIT transaction that
+    # stays open until explicitly committed or rolled back.  Calling
+    # 'async with session.begin()' while that implicit tx is live raises
+    # InvalidRequestError("A transaction is already begun on this Session.").
+    #
+    # To avoid holding a database connection open during Ollama HTTP requests
+    # and to avoid the autobegin conflict, every DB interaction in Phase B is
+    # wrapped in its own explicit 'async with session.begin():' context so that
+    # each context immediately commits and clears session._transaction before the
+    # next operation.
+    # ---------------------------------------------------------------------------
+    app_settings = settings or get_settings()
+    current_model = app_settings.ollama_embedding_model
+
+    try:
+        # 1. Model consistency check: if the repository was previously embedded
+        # with a different model, reset embeddings so incompatible vectors are never mixed.
+        if repository.embedding_model is not None and repository.embedding_model != current_model:
+            logger.info(
+                "Embedding model changed from '%s' to '%s' for repo '%s'. Resetting embeddings.",
+                repository.embedding_model,
+                current_model,
+                repository.id,
+            )
+            async with session.begin():
+                await reset_repository_embeddings(session, repository.id)
+                repository.embedding_model = None
+
+        # 2. Retrieve un-embedded chunks in bounded pages (keyset pagination).
+        #    Each page is fetched inside its own short read transaction so that
+        #    no DB connection is held open during Ollama embedding calls.
+        #    Keyset pagination on (file_path, start_byte, id) is safe even when
+        #    earlier rows are updated (embedding set to non-NULL) during iteration,
+        #    because updated rows are excluded by the 'embedding IS NULL' filter
+        #    and the cursor advances past already-processed IDs.
+        from ..api.dependencies import get_http_client
+
+        client = http_client or get_http_client()
+        PAGE_SIZE = 32  # Fetch and embed one page at a time for bounded memory
+
+        # Keyset cursor: (last_file_path, last_start_byte, last_id)
+        cursor: tuple[str, int, UUID] | None = None
+        total_embedded = 0
+
+        while True:
+            # --- Read phase: fetch next page inside a short transaction ---
+            async with session.begin():
+                page = await get_unembedded_code_chunks_page(
+                    session=session,
+                    repository_id=repository.id,
+                    page_size=PAGE_SIZE,
+                    after_cursor=cursor,
+                )
+
+            if not page:
+                break  # No more un-embedded chunks
+
+            # Update cursor to the last record of this page for the next iteration
+            last = page[-1]
+            cursor = (last.file_path, last.start_byte, last.id)
+
+            # --- Embedding phase: call Ollama with NO open DB transaction ---
+            batch_contents = [record.content for record in page]
+            batch_vectors = await embed_chunks(
+                contents=batch_contents,
+                settings=app_settings,
+                http_client=client,
+                batch_size=PAGE_SIZE,
+            )
+
+            # --- Write phase: persist embeddings in a short transaction ---
+            async with session.begin():
+                await update_code_chunk_embeddings(session, page, batch_vectors)
+
+            total_embedded += len(page)
+            logger.debug(
+                "Embedded %d/%d chunks so far for repository '%s'.",
+                total_embedded,
+                total_embedded,  # exact total unknown until done
+                repository.id,
+            )
+
+        # 3. Record embedding model on the repository (even if zero chunks).
+        #    Only reached if all pages completed without exception.
+        async with session.begin():
+            repository.embedding_model = current_model
+            session.add(repository)
+            if total_embedded:
+                logger.info(
+                    "Successfully embedded %d code chunks for repository '%s' with model '%s'.",
+                    total_embedded,
+                    repository.id,
+                    current_model,
+                )
+            else:
+                logger.info(
+                    "No un-embedded chunks found for repository '%s'; model recorded as '%s'.",
+                    repository.id,
+                    current_model,
+                )
+
+    except Exception as exc:
+        logger.error(
+            "Embedding incomplete for repo '%s': %s. Structural indexing is preserved.",
+            repository.id,
+            exc,
         )
 
     return changes
