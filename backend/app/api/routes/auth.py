@@ -348,6 +348,15 @@ async def google_auth_callback(
             "OAuth state is invalid or has expired. Please retry.",
         )
 
+    if state_payload.get("intent", "login") != "login":
+        resp = _error_redirect(
+            settings,
+            "invalid_state_intent",
+            "OAuth state is not valid for sign-in.",
+        )
+        _delete_oauth_state_cookie(resp)
+        return resp
+
     expected_state = state_payload.get("state")
     code_verifier = state_payload.get("code_verifier")
     nonce = state_payload.get("nonce")
@@ -590,7 +599,9 @@ async def github_auth_callback(
 
     # 3. Decode and validate state token
     try:
-        state_payload = decode_oauth_state_token(oauth_state_cookie, settings)
+        state_payload = decode_oauth_state_token(
+            oauth_state_cookie, settings, expected_intent="login"
+        )
     except HTTPException as exc:
         resp = _error_redirect(settings, "invalid_state", str(exc.detail))
         _delete_oauth_state_cookie(resp)

@@ -81,21 +81,42 @@ def create_oauth_state_token(
     code_verifier: str,
     nonce: str,
     settings: Settings | None = None,
+    *,
+    intent: str = "login",
+    user_id: UUID | None = None,
+    session_family: UUID | None = None,
+    provider: str | None = None,
+    expected_subject: str | None = None,
+    purpose: str | None = None,
+    target: str | None = None,
 ) -> str:
     """Create a short-lived signed state token for OAuth authorization code flow with PKCE."""
     app_settings = settings or get_settings()
     now = datetime.now(UTC)
     expire = now + timedelta(minutes=10)
-    payload = {
+    payload: dict[str, Any] = {
         "jti": str(uuid4()),
         "state": state,
         "code_verifier": code_verifier,
         "nonce": nonce,
+        "intent": intent,
         "iat": int(now.timestamp()),
         "exp": int(expire.timestamp()),
         "iss": "codeatlas",
         "type": "oauth_flow",
     }
+    if user_id is not None:
+        payload["sub"] = str(user_id)
+    if session_family is not None:
+        payload["sid"] = str(session_family)
+    if provider is not None:
+        payload["provider"] = provider
+    if expected_subject is not None:
+        payload["expected_subject"] = expected_subject
+    if purpose is not None:
+        payload["op"] = purpose
+    if target is not None:
+        payload["target"] = target
     return jwt.encode(
         payload,
         app_settings.jwt_secret_key,
@@ -106,7 +127,9 @@ def create_oauth_state_token(
 def decode_oauth_state_token(
     token: str,
     settings: Settings | None = None,
-) -> dict[str, str | int]:
+    *,
+    expected_intent: str | None = None,
+) -> dict[str, Any]:
     """Decode and validate a temporary OAuth state token."""
     app_settings = settings or get_settings()
     try:
@@ -121,6 +144,11 @@ def decode_oauth_state_token(
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Invalid OAuth state type.",
+            )
+        if expected_intent is not None and payload.get("intent", "login") != expected_intent:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid OAuth flow intent.",
             )
         return payload
     except jwt.ExpiredSignatureError as exc:
@@ -214,8 +242,99 @@ def decode_access_token(
 
 
 REAUTH_PROOF_EXPIRE_SECONDS = 300
+REAUTH_HANDOFF_EXPIRE_SECONDS = 120
 REAUTH_ALLOWED_PURPOSES = frozenset({"set_password", "link_identity", "unlink_identity"})
-REAUTH_ALLOWED_ASSURANCES = frozenset({"password_verified", "google_fresh_reauth"})
+REAUTH_ALLOWED_ASSURANCES = frozenset(
+    {"password_verified", "google_fresh_reauth", "github_session_reauth"}
+)
+
+
+def create_reauth_handoff_token(
+    *,
+    user_id: UUID,
+    session_family: UUID,
+    purpose: str,
+    target: str | None,
+    assurance_level: str,
+    security_version: int,
+    settings: Settings | None = None,
+    expires_delta: timedelta | None = None,
+) -> str:
+    """Create a short-lived, single-use HttpOnly handoff token from OAuth reauth callback."""
+    if purpose not in REAUTH_ALLOWED_PURPOSES:
+        raise ValueError(f"Unsupported reauthentication purpose: {purpose}")
+    if assurance_level not in REAUTH_ALLOWED_ASSURANCES:
+        raise ValueError(f"Unsupported reauthentication assurance level: {assurance_level}")
+
+    app_settings = settings or get_settings()
+    ttl_seconds = (
+        min(int(expires_delta.total_seconds()), REAUTH_HANDOFF_EXPIRE_SECONDS)
+        if expires_delta is not None
+        else REAUTH_HANDOFF_EXPIRE_SECONDS
+    )
+    now = datetime.now(UTC)
+    expire = now + timedelta(seconds=ttl_seconds)
+
+    payload: dict[str, Any] = {
+        "type": "reauth_handoff",
+        "sub": str(user_id),
+        "sid": str(session_family),
+        "purpose": purpose,
+        "target": target,
+        "assurance": assurance_level,
+        "sv": security_version,
+        "jti": str(uuid4()),
+        "iat": int(now.timestamp()),
+        "exp": int(expire.timestamp()),
+        "iss": "codeatlas",
+    }
+    return jwt.encode(
+        payload,
+        app_settings.jwt_secret_key,
+        algorithm=app_settings.jwt_algorithm,
+    )
+
+
+def decode_reauth_handoff_token(
+    token: str,
+    settings: Settings | None = None,
+) -> dict[str, Any]:
+    """Decode and validate an OAuth reauthentication handoff token."""
+    app_settings = settings or get_settings()
+    try:
+        payload = jwt.decode(
+            token,
+            app_settings.jwt_secret_key,
+            algorithms=[app_settings.jwt_algorithm],
+            issuer="codeatlas",
+            options={
+                "require": ["sub", "sid", "purpose", "assurance", "sv", "jti", "exp", "iat", "iss"]
+            },
+        )
+        if payload.get("type") != "reauth_handoff":
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid reauthentication handoff token type.",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        if payload.get("purpose") not in REAUTH_ALLOWED_PURPOSES:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Unsupported reauthentication purpose.",
+            )
+        return payload
+    except jwt.ExpiredSignatureError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Reauthentication handoff has expired.",
+            headers={"WWW-Authenticate": "Bearer"},
+        ) from exc
+    except jwt.InvalidTokenError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid reauthentication handoff token.",
+            headers={"WWW-Authenticate": "Bearer"},
+        ) from exc
 
 
 def create_reauth_proof(

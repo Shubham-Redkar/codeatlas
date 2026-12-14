@@ -5,7 +5,11 @@ from pydantic import BaseModel, ConfigDict, Field
 
 SupportedProvider = Literal["google", "github"]
 ReauthPurpose = Literal["set_password", "link_identity", "unlink_identity"]
-ReauthAssuranceLevel = Literal["password_verified", "google_fresh_reauth"]
+ReauthAssuranceLevel = Literal[
+    "password_verified",
+    "google_fresh_reauth",
+    "github_session_reauth",
+]
 
 
 class ReauthenticatePasswordRequest(BaseModel):
@@ -41,6 +45,32 @@ class ReauthenticateResponse(BaseModel):
     purpose: ReauthPurpose
     target: SupportedProvider | None = None
     assurance_level: ReauthAssuranceLevel
+
+
+class OAuthReauthStartRequest(BaseModel):
+    """Payload to initiate OAuth identity re-verification for a sensitive operation."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+
+    purpose: ReauthPurpose = Field(
+        description="Target sensitive operation.",
+    )
+    target: SupportedProvider | None = Field(
+        default=None,
+        description="Target provider when purpose is link_identity or unlink_identity.",
+    )
+
+
+class OAuthReauthStartResponse(BaseModel):
+    """Response containing the provider authorization URL for re-verification."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+
+    authorization_url: str
 
 
 class AccountProfileUpdateRequest(BaseModel):
