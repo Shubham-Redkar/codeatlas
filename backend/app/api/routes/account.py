@@ -50,6 +50,7 @@ REAUTH_HANDOFF_COOKIE = "codeatlas_reauth_handoff"
 COOKIE_PATH = "/"
 _PASSWORD_FAILURE_WINDOW_SECONDS = 60
 _PASSWORD_FAILURE_MAX_ATTEMPTS = 5
+_MAX_THROTTLE_BUCKETS = 4096
 _password_failure_attempts: dict[tuple[str, str], deque[float]] = defaultdict(deque)
 
 
@@ -57,13 +58,28 @@ def _is_secure_cookie(settings: Settings) -> bool:
     return settings.environment == "production" or settings.frontend_origin.startswith("https")
 
 
+def _prune_expired_throttle_buckets(now: float) -> None:
+    cutoff = now - _PASSWORD_FAILURE_WINDOW_SECONDS
+    stale_keys = [k for k, q in _password_failure_attempts.items() if not q or q[-1] < cutoff]
+    for k in stale_keys:
+        _password_failure_attempts.pop(k, None)
+    while len(_password_failure_attempts) >= _MAX_THROTTLE_BUCKETS:
+        oldest_key = next(iter(_password_failure_attempts))
+        _password_failure_attempts.pop(oldest_key, None)
+
+
 def _check_password_attempt_limit(user_id: UUID, client_ip: str | None) -> None:
     key = (str(user_id), client_ip or "unknown")
     now = time.monotonic()
     cutoff = now - _PASSWORD_FAILURE_WINDOW_SECONDS
-    bucket = _password_failure_attempts[key]
+    bucket = _password_failure_attempts.get(key)
+    if bucket is None:
+        return
     while bucket and bucket[0] < cutoff:
         bucket.popleft()
+    if not bucket:
+        _password_failure_attempts.pop(key, None)
+        return
     if len(bucket) >= _PASSWORD_FAILURE_MAX_ATTEMPTS:
         retry_after = max(1, int(bucket[0] + _PASSWORD_FAILURE_WINDOW_SECONDS - now))
         raise HTTPException(
@@ -74,8 +90,11 @@ def _check_password_attempt_limit(user_id: UUID, client_ip: str | None) -> None:
 
 
 def _record_password_failure(user_id: UUID, client_ip: str | None) -> None:
+    now = time.monotonic()
+    if len(_password_failure_attempts) >= _MAX_THROTTLE_BUCKETS:
+        _prune_expired_throttle_buckets(now)
     key = (str(user_id), client_ip or "unknown")
-    _password_failure_attempts[key].append(time.monotonic())
+    _password_failure_attempts[key].append(now)
 
 
 def _clear_password_failures(user_id: UUID, client_ip: str | None) -> None:
