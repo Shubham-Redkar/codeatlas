@@ -10,6 +10,7 @@ import {
   getRepositoryFileContent,
   getRepositoryFiles,
   getRootServiceInfo,
+  isNonRetryableAuthOrAccountPath,
   queryRepository,
 } from "./client.ts";
 
@@ -308,5 +309,19 @@ describe("API Client", () => {
         return true;
       }
     );
+  });
+
+  // 9. Sensitive account mutation 401 retry exclusion
+  it("excludes auth, password, and reauthenticate endpoints from 401 auto-retry", () => {
+    assert.strictEqual(isNonRetryableAuthOrAccountPath("/api/v1/auth/login"), true);
+    assert.strictEqual(isNonRetryableAuthOrAccountPath("/api/v1/account/password/set"), true);
+    assert.strictEqual(isNonRetryableAuthOrAccountPath("/api/v1/account/password/change"), true);
+    assert.strictEqual(isNonRetryableAuthOrAccountPath("/api/v1/account/reauthenticate"), true);
+    assert.strictEqual(
+      isNonRetryableAuthOrAccountPath("/api/v1/account/reauthenticate/exchange"),
+      true
+    );
+    assert.strictEqual(isNonRetryableAuthOrAccountPath("/api/v1/account/profile"), false);
+    assert.strictEqual(isNonRetryableAuthOrAccountPath("/api/v1/repositories"), false);
   });
 });

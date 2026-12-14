@@ -111,6 +111,14 @@ function formatValidationErrors(items: ApiValidationErrorItem[]): string {
 /**
  * Centralized fetch helper for executing requests and parsing typed JSON responses.
  */
+export function isNonRetryableAuthOrAccountPath(path: string): boolean {
+  return (
+    path.includes("/api/v1/auth/") ||
+    path.includes("/api/v1/account/password/") ||
+    path.includes("/api/v1/account/reauthenticate")
+  );
+}
+
 async function requestJson<T>(
   method: string,
   path: string,
@@ -139,11 +147,12 @@ async function requestJson<T>(
   });
 
   if (!response.ok) {
-    // Attempt automatic refresh on 401 for non-auth endpoints
+    // Attempt automatic refresh on 401 for non-auth endpoints, but never retry
+    // non-idempotent sensitive account mutations or reauthentication requests.
     if (
       response.status === 401 &&
       !options?._retry &&
-      !path.includes("/api/v1/auth/")
+      !isNonRetryableAuthOrAccountPath(path)
     ) {
       try {
         const refreshed = await refreshAuthSession(options);
