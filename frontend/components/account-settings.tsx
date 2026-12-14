@@ -65,6 +65,12 @@ function cleanSettingsCallbackUrl(): void {
 }
 
 export function AccountSettings() {
+  const { user } = useAuth();
+  if (!user) return null;
+  return <AccountSettingsInner key={user.id} />;
+}
+
+function AccountSettingsInner() {
   const { user, adoptAuthSession, refresh, updateUser } = useAuth();
   const [identities, setIdentities] =
     React.useState<AccountIdentitiesResponse | null>(null);
@@ -86,21 +92,39 @@ export function AccountSettings() {
     React.useState<SupportedProvider | null>(null);
 
   const processedCallbackRef = React.useRef(false);
+  const identitiesSeqRef = React.useRef(0);
+  const isMountedRef = React.useRef(true);
+
+  React.useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const loadIdentities = React.useCallback(async () => {
+    const reqSeq = ++identitiesSeqRef.current;
     setLoadError(null);
     setIsLoading(true);
     try {
       const data = await getAccountIdentities();
+      if (!isMountedRef.current || reqSeq !== identitiesSeqRef.current) {
+        return;
+      }
       setIdentities(data);
     } catch (err) {
+      if (!isMountedRef.current || reqSeq !== identitiesSeqRef.current) {
+        return;
+      }
       if (err instanceof ApiClientError) {
         setLoadError(err.message);
       } else {
         setLoadError("Unable to load authentication methods.");
       }
     } finally {
-      setIsLoading(false);
+      if (isMountedRef.current && reqSeq === identitiesSeqRef.current) {
+        setIsLoading(false);
+      }
     }
   }, []);
 

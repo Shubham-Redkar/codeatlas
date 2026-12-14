@@ -49,7 +49,21 @@ describe("account API client", () => {
     );
     assert.strictEqual(
       isNonRetryableAuthOrAccountPath(
-        "/api/v1/account/identities/github/link/start",
+        "/api/v1/account/identities/github/link",
+        "POST",
+      ),
+      true,
+    );
+    assert.strictEqual(
+      isNonRetryableAuthOrAccountPath(
+        "/api/v1/account/reauthenticate/oauth/google/start",
+        "POST",
+      ),
+      true,
+    );
+    assert.strictEqual(
+      isNonRetryableAuthOrAccountPath(
+        "/api/v1/account/reauthenticate/exchange",
         "POST",
       ),
       true,
