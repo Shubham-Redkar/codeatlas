@@ -1,4 +1,6 @@
 import logging
+import time
+from collections import defaultdict, deque
 from datetime import UTC, datetime
 from typing import Annotated
 from urllib.parse import quote
@@ -9,7 +11,11 @@ from fastapi import APIRouter, Cookie, Header, HTTPException, Request, Response,
 from fastapi.responses import RedirectResponse
 
 from ...core.config import Settings, get_settings
-from ...core.security import create_reauth_handoff_token, decode_oauth_state_token
+from ...core.security import (
+    REAUTH_OPERATION_ASSURANCE_POLICY,
+    create_reauth_handoff_token,
+    decode_oauth_state_token,
+)
 from ...database.repositories import consume_security_token
 from ...schemas.account import (
     AccountIdentitiesResponse,
@@ -42,6 +48,39 @@ logger = logging.getLogger(__name__)
 REAUTH_OAUTH_STATE_COOKIE = "codeatlas_reauth_oauth_state"
 REAUTH_HANDOFF_COOKIE = "codeatlas_reauth_handoff"
 COOKIE_PATH = "/"
+_PASSWORD_FAILURE_WINDOW_SECONDS = 60
+_PASSWORD_FAILURE_MAX_ATTEMPTS = 5
+_password_failure_attempts: dict[tuple[str, str], deque[float]] = defaultdict(deque)
+
+
+def _is_secure_cookie(settings: Settings) -> bool:
+    return settings.environment == "production" or settings.frontend_origin.startswith("https")
+
+
+def _check_password_attempt_limit(user_id: UUID, client_ip: str | None) -> None:
+    key = (str(user_id), client_ip or "unknown")
+    now = time.monotonic()
+    cutoff = now - _PASSWORD_FAILURE_WINDOW_SECONDS
+    bucket = _password_failure_attempts[key]
+    while bucket and bucket[0] < cutoff:
+        bucket.popleft()
+    if len(bucket) >= _PASSWORD_FAILURE_MAX_ATTEMPTS:
+        retry_after = max(1, int(bucket[0] + _PASSWORD_FAILURE_WINDOW_SECONDS - now))
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many failed password attempts. Please wait before retrying.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+
+def _record_password_failure(user_id: UUID, client_ip: str | None) -> None:
+    key = (str(user_id), client_ip or "unknown")
+    _password_failure_attempts[key].append(time.monotonic())
+
+
+def _clear_password_failures(user_id: UUID, client_ip: str | None) -> None:
+    _password_failure_attempts.pop((str(user_id), client_ip or "unknown"), None)
+
 
 router = APIRouter(
     prefix="/account",
@@ -90,12 +129,22 @@ async def list_identities(
 )
 async def reauthenticate_password(
     request_data: ReauthenticatePasswordRequest,
+    request: Request,
     response: Response,
     ctx: SensitiveSessionDep,
 ) -> ReauthenticateResponse:
     """Verify current password and issue a short-lived, single-use reauthentication proof."""
+    client_ip = request.client.host if request.client else None
+    _check_password_attempt_limit(ctx.user.id, client_ip)
     response.headers["Cache-Control"] = "no-store"
-    return await reauthenticate_with_password(ctx=ctx, request=request_data)
+    try:
+        result = await reauthenticate_with_password(ctx=ctx, request=request_data)
+    except HTTPException as exc:
+        if exc.status_code == status.HTTP_401_UNAUTHORIZED:
+            _record_password_failure(ctx.user.id, client_ip)
+        raise
+    _clear_password_failures(ctx.user.id, client_ip)
+    return result
 
 
 def _reauth_redirect(
@@ -117,7 +166,7 @@ def _delete_reauth_oauth_state_cookie(response: Response, settings: Settings) ->
         path=COOKIE_PATH,
         httponly=True,
         samesite="lax",
-        secure=settings.frontend_origin.startswith("https"),
+        secure=_is_secure_cookie(settings),
     )
 
 
@@ -127,7 +176,7 @@ def _delete_reauth_handoff_cookie(response: Response, settings: Settings) -> Non
         path=COOKIE_PATH,
         httponly=True,
         samesite="lax",
-        secure=settings.frontend_origin.startswith("https"),
+        secure=_is_secure_cookie(settings),
     )
 
 
@@ -163,7 +212,7 @@ async def start_oauth_reauth(
         path=COOKIE_PATH,
         httponly=True,
         samesite="lax",
-        secure=settings.frontend_origin.startswith("https"),
+        secure=_is_secure_cookie(settings),
     )
     return OAuthReauthStartResponse(authorization_url=auth_url)
 
@@ -224,13 +273,17 @@ async def oauth_reauth_callback(
     try:
         user_id = UUID(str(state_payload.get("sub")))
         session_family = UUID(str(state_payload.get("sid")))
+        expected_sv_raw = state_payload.get("sv")
+        if expected_sv_raw is None or isinstance(expected_sv_raw, bool):
+            return _fail("invalid_state_claims")
+        expected_sv = int(expected_sv_raw)
     except (ValueError, TypeError):
         return _fail("invalid_state_claims")
 
     if not jti or not code_verifier or not expected_subject or not op:
         return _fail("invalid_state_claims")
 
-    if provider == "github" and op == "set_password":
+    if provider == "github":
         return _fail("unsupported_assurance")
 
     try:
@@ -255,6 +308,7 @@ async def oauth_reauth_callback(
         session_family=session_family,
         provider=provider,
         expected_subject=expected_subject,
+        expected_security_version=expected_sv,
     )
     if pre_user is None:
         return _fail("session_or_identity_invalid")
@@ -289,16 +343,19 @@ async def oauth_reauth_callback(
                 return _fail("subject_mismatch")
 
             auth_time_raw = id_claims.get("auth_time")
-            if auth_time_raw is not None:
-                try:
-                    auth_time = int(auth_time_raw)
-                except (ValueError, TypeError):
-                    return _fail("invalid_auth_time")
-                now_ts = int(datetime.now(UTC).timestamp())
-                if now_ts - auth_time > 330 or auth_time > now_ts + 60:
-                    return _fail("stale_auth_time")
+            if auth_time_raw is None:
+                return _fail("missing_auth_time")
+            if isinstance(auth_time_raw, bool) or not isinstance(auth_time_raw, int):
+                return _fail("invalid_auth_time")
+            auth_time = auth_time_raw
+            now_ts = int(datetime.now(UTC).timestamp())
+            if auth_time > now_ts + 30:
+                return _fail("future_auth_time")
+            if now_ts - auth_time > 300:
+                return _fail("stale_auth_time")
 
             assurance_level = "google_fresh_reauth"
+            auth_verified_at = auth_time
         else:
             if not settings.github_client_id or not settings.github_client_secret:
                 return _fail("provider_not_configured")
@@ -333,19 +390,24 @@ async def oauth_reauth_callback(
                     return _fail("subject_mismatch")
 
             assurance_level = "github_session_reauth"
+            auth_verified_at = int(datetime.now(UTC).timestamp())
     except HTTPException:
         return _fail("token_validation_failed")
     except Exception:
         logger.exception("OAuth reauthentication provider verification failed.")
         return _fail("provider_communication_failed")
 
-    # Re-verify session and identity after external HTTP calls
+    if assurance_level not in REAUTH_OPERATION_ASSURANCE_POLICY.get(op, frozenset()):
+        return _fail("unsupported_assurance")
+
+    # Re-verify session, identity, and security_version after external HTTP calls
     post_user = await verify_active_reauth_session_and_identity(
         session,
         user_id=user_id,
         session_family=session_family,
         provider=provider,
         expected_subject=expected_subject,
+        expected_security_version=expected_sv,
     )
     if post_user is None:
         return _fail("session_or_identity_invalid")
@@ -357,6 +419,7 @@ async def oauth_reauth_callback(
         target=str(target) if target is not None else None,
         assurance_level=assurance_level,
         security_version=post_user.security_version,
+        auth_verified_at=auth_verified_at,
         settings=settings,
     )
 
@@ -370,7 +433,7 @@ async def oauth_reauth_callback(
         path=COOKIE_PATH,
         httponly=True,
         samesite="lax",
-        secure=settings.frontend_origin.startswith("https"),
+        secure=_is_secure_cookie(settings),
     )
     return resp
 
@@ -437,13 +500,21 @@ async def change_password_route(
     ctx: SensitiveSessionDep,
 ) -> TokenResponse:
     """Change an existing password, revoke other sessions, and rotate the current session."""
+    client_ip = request.client.host if request.client else None
+    _check_password_attempt_limit(ctx.user.id, client_ip)
     response.headers["Cache-Control"] = "no-store"
-    token_response, new_raw_refresh = await change_existing_password(
-        session=session,
-        ctx=ctx,
-        request=request_data,
-        user_agent=request.headers.get("user-agent"),
-        ip_address=request.client.host if request.client else None,
-    )
+    try:
+        token_response, new_raw_refresh = await change_existing_password(
+            session=session,
+            ctx=ctx,
+            request=request_data,
+            user_agent=request.headers.get("user-agent"),
+            ip_address=client_ip,
+        )
+    except HTTPException as exc:
+        if exc.status_code == status.HTTP_401_UNAUTHORIZED:
+            _record_password_failure(ctx.user.id, client_ip)
+        raise
+    _clear_password_failures(ctx.user.id, client_ip)
     _set_refresh_cookie(response, new_raw_refresh)
     return token_response

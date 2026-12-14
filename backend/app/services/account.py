@@ -1,6 +1,6 @@
 import json
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, cast
 from urllib.parse import urlencode
 from uuid import UUID
 
@@ -12,6 +12,8 @@ from ..api.dependencies import SensitiveSessionContext
 from ..core.config import get_settings
 from ..core.security import (
     REAUTH_ALLOWED_ASSURANCES,
+    REAUTH_OPERATION_ASSURANCE_POLICY,
+    REAUTH_PROOF_EXPIRE_SECONDS,
     create_access_token,
     create_oauth_state_token,
     create_reauth_proof,
@@ -42,8 +44,10 @@ from ..schemas.account import (
     ChangePasswordRequest,
     LinkedIdentitySummary,
     OAuthReauthStartRequest,
+    ReauthAssuranceLevel,
     ReauthenticatePasswordRequest,
     ReauthenticateResponse,
+    ReauthPurpose,
     SetPasswordRequest,
     SupportedProvider,
 )
@@ -202,7 +206,9 @@ async def validate_and_consume_reauth_proof(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Reauthentication proof target mismatch.",
         )
-    if str(payload.get("assurance")) not in required_assurances:
+    allowed_for_purpose = REAUTH_OPERATION_ASSURANCE_POLICY.get(expected_purpose, frozenset())
+    effective_assurances = required_assurances & allowed_for_purpose
+    if str(payload.get("assurance")) not in effective_assurances:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Insufficient authentication assurance for this operation.",
@@ -242,12 +248,12 @@ async def start_oauth_reauthentication(
         target=request.target,
     )
 
-    if provider == "github" and request.purpose == "set_password":
+    if provider == "github":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=(
-                "GitHub OAuth does not support fresh credential reauthentication "
-                "required to set a password."
+                "GitHub OAuth does not provide fresh credential authentication (auth_time) "
+                "required for sensitive account operations."
             ),
         )
 
@@ -287,6 +293,7 @@ async def start_oauth_reauthentication(
         expected_subject=matched.provider_user_id,
         purpose=request.purpose,
         target=request.target,
+        security_version=ctx.user.security_version,
     )
 
     if provider == "google":
@@ -299,8 +306,7 @@ async def start_oauth_reauthentication(
             "code_challenge": code_challenge,
             "code_challenge_method": "S256",
             "nonce": nonce,
-            "prompt": "login",
-            "max_age": "300",
+            "prompt": "select_account",
             "claims": json.dumps({"id_token": {"auth_time": {"essential": True}}}),
         }
         if matched.provider_email:
@@ -329,12 +335,16 @@ async def verify_active_reauth_session_and_identity(
     session_family: UUID,
     provider: str,
     expected_subject: str,
+    expected_security_version: int | None = None,
 ) -> User | None:
     """
-    Verify user is active, session family is unrevoked/unexpired, and identity still matches.
+    Verify user is active, session family is unrevoked/unexpired, security_version matches,
+    and identity still matches.
     """
     user = await get_user_by_id(session, user_id)
     if user is None or not user.is_active:
+        return None
+    if expected_security_version is not None and user.security_version != expected_security_version:
         return None
 
     now = datetime.now(UTC)
@@ -406,25 +416,43 @@ async def exchange_oauth_reauth_handoff(
         )
     await session.commit()
 
-    purpose = payload["purpose"]
+    purpose = str(payload["purpose"])
     target = payload.get("target")
-    assurance = payload["assurance"]
+    assurance = str(payload["assurance"])
+
+    if assurance not in REAUTH_OPERATION_ASSURANCE_POLICY.get(purpose, frozenset()):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Insufficient authentication assurance for this operation.",
+        )
+
+    auth_verified_at = int(payload.get("auth_verified_at") or 0)
+    remaining_seconds = (auth_verified_at + REAUTH_PROOF_EXPIRE_SECONDS) - int(
+        datetime.now(UTC).timestamp()
+    )
+    if remaining_seconds <= 0:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Recent authentication window has expired. Please reauthenticate.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
 
     reauth_token, expires_in = create_reauth_proof(
         user_id=ctx.user.id,
         session_family=ctx.session_family,
-        purpose=str(purpose),
+        purpose=purpose,
         target=target,
-        assurance_level=str(assurance),
+        assurance_level=assurance,
         security_version=ctx.user.security_version,
         settings=get_settings(),
+        expires_delta=timedelta(seconds=remaining_seconds),
     )
     return ReauthenticateResponse(
         reauth_token=reauth_token,
         expires_in=expires_in,
-        purpose=purpose,
+        purpose=cast(ReauthPurpose, purpose),
         target=target,
-        assurance_level=assurance,
+        assurance_level=cast(ReauthAssuranceLevel, assurance),
     )
 
 
@@ -518,6 +546,7 @@ async def _rotate_current_session_and_issue_tokens(
         email=locked_user.email,
         settings=settings,
         session_family=locked_refresh.token_family,
+        security_version=locked_user.security_version,
     )
     token_response = TokenResponse(
         access_token=access_token,
