@@ -113,3 +113,36 @@ class AccountIdentitiesResponse(BaseModel):
     has_password: bool
     usable_auth_methods_count: int
     identities: list[LinkedIdentitySummary]
+
+
+class SetPasswordRequest(BaseModel):
+    """Payload for setting an initial password on an OAuth-only account."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+
+    new_password: str = Field(
+        min_length=8,
+        max_length=128,
+        description="New password (minimum 8 characters, at least one digit and one letter).",
+    )
+
+
+class ChangePasswordRequest(BaseModel):
+    """Payload for changing an existing account password."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+
+    current_password: str = Field(
+        min_length=1,
+        max_length=128,
+        description="Current account password.",
+    )
+    new_password: str = Field(
+        min_length=8,
+        max_length=128,
+        description="New password (minimum 8 characters, at least one digit and one letter).",
+    )

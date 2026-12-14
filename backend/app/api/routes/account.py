@@ -5,7 +5,7 @@ from urllib.parse import quote
 from uuid import UUID
 
 import httpx
-from fastapi import APIRouter, Cookie, HTTPException, Request, Response, status
+from fastapi import APIRouter, Cookie, Header, HTTPException, Request, Response, status
 from fastapi.responses import RedirectResponse
 
 from ...core.config import Settings, get_settings
@@ -14,23 +14,28 @@ from ...database.repositories import consume_security_token
 from ...schemas.account import (
     AccountIdentitiesResponse,
     AccountProfileUpdateRequest,
+    ChangePasswordRequest,
     OAuthReauthStartRequest,
     OAuthReauthStartResponse,
     ReauthenticatePasswordRequest,
     ReauthenticateResponse,
+    SetPasswordRequest,
     SupportedProvider,
 )
-from ...schemas.auth import UserResponse
+from ...schemas.auth import TokenResponse, UserResponse
 from ...services.account import (
+    change_existing_password,
     exchange_oauth_reauth_handoff,
     get_connected_identities,
     reauthenticate_with_password,
+    set_initial_password,
     start_oauth_reauthentication,
     update_account_profile,
     verify_active_reauth_session_and_identity,
 )
 from ...services.auth import validate_google_id_token
 from ..dependencies import CurrentUserDep, SensitiveSessionDep, SessionDep
+from .auth import _set_refresh_cookie
 
 logger = logging.getLogger(__name__)
 
@@ -390,3 +395,55 @@ async def exchange_reauth_handoff(
         ctx=ctx,
         handoff_token=reauth_handoff_cookie,
     )
+
+
+@router.post(
+    "/password/set",
+    response_model=TokenResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def set_password_route(
+    request_data: SetPasswordRequest,
+    request: Request,
+    response: Response,
+    session: SessionDep,
+    ctx: SensitiveSessionDep,
+    x_reauth_token: Annotated[str | None, Header(alias="X-Reauth-Token")] = None,
+) -> TokenResponse:
+    """Set an initial password on an OAuth-only account after fresh reauthentication."""
+    response.headers["Cache-Control"] = "no-store"
+    token_response, new_raw_refresh = await set_initial_password(
+        session=session,
+        ctx=ctx,
+        reauth_token=x_reauth_token,
+        request=request_data,
+        user_agent=request.headers.get("user-agent"),
+        ip_address=request.client.host if request.client else None,
+    )
+    _set_refresh_cookie(response, new_raw_refresh)
+    return token_response
+
+
+@router.post(
+    "/password/change",
+    response_model=TokenResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def change_password_route(
+    request_data: ChangePasswordRequest,
+    request: Request,
+    response: Response,
+    session: SessionDep,
+    ctx: SensitiveSessionDep,
+) -> TokenResponse:
+    """Change an existing password, revoke other sessions, and rotate the current session."""
+    response.headers["Cache-Control"] = "no-store"
+    token_response, new_raw_refresh = await change_existing_password(
+        session=session,
+        ctx=ctx,
+        request=request_data,
+        user_agent=request.headers.get("user-agent"),
+        ip_address=request.client.host if request.client else None,
+    )
+    _set_refresh_cookie(response, new_raw_refresh)
+    return token_response

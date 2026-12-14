@@ -40,7 +40,13 @@ async def get_user_by_id_for_update(
     user_id: UUID,
 ) -> User | None:
     """Look up a user by primary key UUID with a PostgreSQL FOR UPDATE row lock."""
-    result = await session.execute(select(User).where(User.id == user_id).with_for_update())
+    stmt = (
+        select(User)
+        .where(User.id == user_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    result = await session.execute(stmt)
     return result.scalar_one_or_none()
 
 

@@ -1,5 +1,5 @@
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import urlencode
 from uuid import UUID
@@ -12,32 +12,42 @@ from ..api.dependencies import SensitiveSessionContext
 from ..core.config import get_settings
 from ..core.security import (
     REAUTH_ALLOWED_ASSURANCES,
+    create_access_token,
     create_oauth_state_token,
     create_reauth_proof,
     decode_reauth_handoff_token,
     decode_reauth_proof,
     generate_pkce_pair,
     generate_secure_random_token,
+    hash_password,
+    hash_token,
+    validate_password_strength,
     verify_password,
 )
 from ..database.models import RefreshTokenSession, User
 from ..database.repositories import (
     consume_security_token,
+    create_refresh_token,
     get_user_by_id,
+    get_user_by_id_for_update,
     get_user_identities_by_user_id,
     get_user_identity_by_provider,
+    revoke_other_user_sessions,
+    revoke_refresh_token,
     update_user_display_name,
 )
 from ..schemas.account import (
     AccountIdentitiesResponse,
     AccountProfileUpdateRequest,
+    ChangePasswordRequest,
     LinkedIdentitySummary,
     OAuthReauthStartRequest,
     ReauthenticatePasswordRequest,
     ReauthenticateResponse,
+    SetPasswordRequest,
     SupportedProvider,
 )
-from ..schemas.auth import UserResponse
+from ..schemas.auth import TokenResponse, UserResponse
 
 SUPPORTED_PROVIDERS = frozenset({"google", "github"})
 
@@ -416,3 +426,205 @@ async def exchange_oauth_reauth_handoff(
         target=target,
         assurance_level=assurance,
     )
+
+
+async def _recheck_locked_user_and_session(
+    session: AsyncSession,
+    ctx: SensitiveSessionContext,
+) -> tuple[User, RefreshTokenSession]:
+    """Lock the user row and verify the current refresh session is still active and unrevoked."""
+    locked_user = await get_user_by_id_for_update(session, ctx.user.id)
+    if locked_user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="User not found.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    if not locked_user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="User account is inactive.",
+        )
+
+    stmt = (
+        select(RefreshTokenSession)
+        .where(RefreshTokenSession.id == ctx.refresh_session.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    locked_refresh = (await session.execute(stmt)).scalar_one_or_none()
+    if locked_refresh is None or locked_refresh.is_revoked:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Refresh session is no longer active.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    expires_at = locked_refresh.expires_at
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=UTC)
+    if expires_at <= datetime.now(UTC):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Refresh session has expired.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    if (
+        locked_refresh.user_id != locked_user.id
+        or locked_refresh.token_family != ctx.session_family
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session binding mismatch.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    return locked_user, locked_refresh
+
+
+async def _rotate_current_session_and_issue_tokens(
+    session: AsyncSession,
+    *,
+    locked_user: User,
+    locked_refresh: RefreshTokenSession,
+    user_agent: str | None = None,
+    ip_address: str | None = None,
+) -> tuple[TokenResponse, str]:
+    """Revoke other sessions, rotate current refresh session, and issue session-bound JWT."""
+    settings = get_settings()
+    await revoke_other_user_sessions(
+        session,
+        locked_user.id,
+        keep_token_family=locked_refresh.token_family,
+    )
+    await revoke_refresh_token(session, locked_refresh.id)
+
+    new_raw_refresh = generate_secure_random_token()
+    new_expires_at = datetime.now(UTC) + timedelta(days=settings.jwt_refresh_token_expire_days)
+    await create_refresh_token(
+        session=session,
+        user_id=locked_user.id,
+        token_hash=hash_token(new_raw_refresh),
+        expires_at=new_expires_at,
+        token_family=locked_refresh.token_family,
+        user_agent=user_agent,
+        ip_address=ip_address,
+        auth_method=locked_refresh.auth_method,
+    )
+
+    access_token = create_access_token(
+        user_id=locked_user.id,
+        email=locked_user.email,
+        settings=settings,
+        session_family=locked_refresh.token_family,
+    )
+    token_response = TokenResponse(
+        access_token=access_token,
+        expires_in=settings.jwt_access_token_expire_minutes * 60,
+        user=UserResponse.model_validate(locked_user),
+    )
+    return token_response, new_raw_refresh
+
+
+async def set_initial_password(
+    *,
+    session: AsyncSession,
+    ctx: SensitiveSessionContext,
+    reauth_token: str | None,
+    request: SetPasswordRequest,
+    user_agent: str | None = None,
+    ip_address: str | None = None,
+) -> tuple[TokenResponse, str]:
+    """
+    Set an initial password for an OAuth-only account using a single-use reauthentication proof.
+    Revokes all other sessions, increments security_version, and rotates the current session.
+    """
+    if not reauth_token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Reauthentication proof header (X-Reauth-Token) is required.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    locked_user, locked_refresh = await _recheck_locked_user_and_session(session, ctx)
+
+    if locked_user.hashed_password is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Account already has a password configured. Use password change instead.",
+        )
+
+    validate_password_strength(request.new_password)
+
+    await validate_and_consume_reauth_proof(
+        session,
+        reauth_token,
+        expected_user=locked_user,
+        expected_session_family=ctx.session_family,
+        expected_purpose="set_password",
+        expected_target=None,
+        required_assurances=frozenset({"password_verified", "google_fresh_reauth"}),
+    )
+
+    locked_user.hashed_password = hash_password(request.new_password)
+    locked_user.security_version += 1
+
+    token_response, new_raw_refresh = await _rotate_current_session_and_issue_tokens(
+        session,
+        locked_user=locked_user,
+        locked_refresh=locked_refresh,
+        user_agent=user_agent,
+        ip_address=ip_address,
+    )
+    await session.commit()
+    return token_response, new_raw_refresh
+
+
+async def change_existing_password(
+    *,
+    session: AsyncSession,
+    ctx: SensitiveSessionContext,
+    request: ChangePasswordRequest,
+    user_agent: str | None = None,
+    ip_address: str | None = None,
+) -> tuple[TokenResponse, str]:
+    """
+    Change an existing account password after verifying current_password.
+    Revokes all other sessions, increments security_version, and rotates the current session.
+    """
+    locked_user, locked_refresh = await _recheck_locked_user_and_session(session, ctx)
+
+    if locked_user.hashed_password is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Account does not have a password configured. Use initial password setup.",
+        )
+
+    if not verify_password(request.current_password, locked_user.hashed_password):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Current password is incorrect.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    validate_password_strength(request.new_password)
+
+    if verify_password(request.new_password, locked_user.hashed_password):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="New password must be different from the current password.",
+        )
+
+    locked_user.hashed_password = hash_password(request.new_password)
+    locked_user.security_version += 1
+
+    token_response, new_raw_refresh = await _rotate_current_session_and_issue_tokens(
+        session,
+        locked_user=locked_user,
+        locked_refresh=locked_refresh,
+        user_agent=user_agent,
+        ip_address=ip_address,
+    )
+    await session.commit()
+    return token_response, new_raw_refresh
