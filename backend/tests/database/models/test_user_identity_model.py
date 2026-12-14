@@ -1,9 +1,14 @@
+import asyncio
+from uuid import uuid4
+
 import pytest
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
 
 from app.database.models import User, UserIdentity
+from tests.conftest import get_test_database_url
 
 
 @pytest.mark.asyncio
@@ -137,3 +142,96 @@ async def test_user_cannot_link_two_identities_for_same_provider(db_session: Asy
         await db_session.flush()
 
     await db_session.rollback()
+
+
+@pytest.mark.asyncio
+async def test_concurrent_same_provider_subject_different_users_enforces_uniqueness() -> None:
+    """Concurrent same (provider, provider_user_id) inserts across users allow only 1."""
+    test_url = get_test_database_url()
+    engine = create_async_engine(test_url, poolclass=NullPool)
+    maker = async_sessionmaker(engine, expire_on_commit=False)
+
+    u1_id = uuid4()
+    u2_id = uuid4()
+    shared_subject = f"race-sub-{uuid4()}"
+
+    async with maker() as setup_sess:
+        setup_sess.add_all(
+            [
+                User(id=u1_id, email=f"race1-{u1_id}@codeatlas.dev", display_name="Race 1"),
+                User(id=u2_id, email=f"race2-{u2_id}@codeatlas.dev", display_name="Race 2"),
+            ]
+        )
+        await setup_sess.commit()
+
+    async def _insert(user_id):
+        async with maker() as sess:
+            sess.add(
+                UserIdentity(
+                    user_id=user_id,
+                    provider="google",
+                    provider_user_id=shared_subject,
+                )
+            )
+            try:
+                await sess.commit()
+                return "ok"
+            except IntegrityError:
+                await sess.rollback()
+                return "integrity_error"
+
+    try:
+        r1, r2 = await asyncio.gather(_insert(u1_id), _insert(u2_id))
+        assert sorted([r1, r2]) == ["integrity_error", "ok"]
+    finally:
+        async with maker() as cleanup_sess:
+            for uid in (u1_id, u2_id):
+                u = (
+                    await cleanup_sess.execute(select(User).where(User.id == uid))
+                ).scalar_one_or_none()
+                if u is not None:
+                    await cleanup_sess.delete(u)
+            await cleanup_sess.commit()
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_concurrent_same_user_same_provider_different_subjects_enforces_uniqueness() -> None:
+    """Concurrent inserts of different subjects for the same (user_id, provider) allow only 1."""
+    test_url = get_test_database_url()
+    engine = create_async_engine(test_url, poolclass=NullPool)
+    maker = async_sessionmaker(engine, expire_on_commit=False)
+
+    uid = uuid4()
+    async with maker() as setup_sess:
+        setup_sess.add(User(id=uid, email=f"race-single-{uid}@codeatlas.dev", display_name="Race"))
+        await setup_sess.commit()
+
+    async def _insert(sub: str):
+        async with maker() as sess:
+            sess.add(
+                UserIdentity(
+                    user_id=uid,
+                    provider="github",
+                    provider_user_id=sub,
+                )
+            )
+            try:
+                await sess.commit()
+                return "ok"
+            except IntegrityError:
+                await sess.rollback()
+                return "integrity_error"
+
+    try:
+        r1, r2 = await asyncio.gather(_insert(f"gh-a-{uuid4()}"), _insert(f"gh-b-{uuid4()}"))
+        assert sorted([r1, r2]) == ["integrity_error", "ok"]
+    finally:
+        async with maker() as cleanup_sess:
+            u = (
+                await cleanup_sess.execute(select(User).where(User.id == uid))
+            ).scalar_one_or_none()
+            if u is not None:
+                await cleanup_sess.delete(u)
+            await cleanup_sess.commit()
+        await engine.dispose()
