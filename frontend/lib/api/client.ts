@@ -20,6 +20,7 @@ import type {
 export const DEFAULT_BASE_PATH = "/api/backend";
 
 let inMemoryAccessToken: string | null = null;
+let authMutationEpoch = 0;
 
 export function getAccessToken(): string | null {
   return inMemoryAccessToken;
@@ -29,6 +30,15 @@ export function setAccessToken(token: string | null): void {
   inMemoryAccessToken = token;
 }
 
+export function getAuthMutationEpoch(): number {
+  return authMutationEpoch;
+}
+
+export function bumpAuthMutationEpoch(): number {
+  authMutationEpoch += 1;
+  return authMutationEpoch;
+}
+
 /**
  * Custom error class representing an HTTP or API error from the backend.
  */
@@ -36,6 +46,7 @@ export class ApiClientError extends Error {
   public readonly status: number;
   public readonly code?: string;
   public readonly detail?: unknown;
+  public readonly retryAfterSeconds?: number;
 
   constructor(
     status: number,
@@ -43,6 +54,7 @@ export class ApiClientError extends Error {
     options?: {
       code?: string;
       detail?: unknown;
+      retryAfterSeconds?: number;
       cause?: unknown;
     }
   ) {
@@ -51,6 +63,7 @@ export class ApiClientError extends Error {
     this.status = status;
     this.code = options?.code;
     this.detail = options?.detail;
+    this.retryAfterSeconds = options?.retryAfterSeconds;
     Object.setPrototypeOf(this, new.target.prototype);
   }
 }
@@ -129,7 +142,7 @@ export function isNonRetryableAuthOrAccountPath(
   return false;
 }
 
-async function requestJson<T>(
+export async function requestJson<T>(
   method: string,
   path: string,
   body?: unknown,
@@ -203,9 +216,16 @@ async function requestJson<T>(
       }
     }
 
+    const retryAfterHeader = response.headers.get("Retry-After");
+    const retryAfterParsed = retryAfterHeader ? Number.parseInt(retryAfterHeader, 10) : NaN;
+    const retryAfterSeconds = Number.isFinite(retryAfterParsed) && retryAfterParsed > 0
+      ? retryAfterParsed
+      : undefined;
+
     throw new ApiClientError(response.status, errorMessage, {
       code: errorCode,
       detail: errorDetail,
+      retryAfterSeconds,
     });
   }
 
@@ -387,6 +407,7 @@ export async function registerUser(
     request,
     options
   );
+  bumpAuthMutationEpoch();
   if (res.access_token) {
     setAccessToken(res.access_token);
   }
@@ -407,6 +428,7 @@ export async function loginUser(
     request,
     options
   );
+  bumpAuthMutationEpoch();
   if (res.access_token) {
     setAccessToken(res.access_token);
   }
@@ -427,6 +449,7 @@ export async function refreshAuthSession(
     return activeRefreshPromise;
   }
 
+  const startEpoch = authMutationEpoch;
   activeRefreshPromise = (async () => {
     try {
       const res = await requestJson<TokenResponse>(
@@ -435,7 +458,7 @@ export async function refreshAuthSession(
         {},
         { ...options, _retry: true }
       );
-      if (res.access_token) {
+      if (res.access_token && authMutationEpoch === startEpoch) {
         setAccessToken(res.access_token);
       }
       return res;
@@ -454,6 +477,7 @@ export async function refreshAuthSession(
 export async function logoutUser(
   options?: RequestOptions
 ): Promise<{ message: string }> {
+  bumpAuthMutationEpoch();
   try {
     return await requestJson<{ message: string }>(
       "POST",
@@ -462,6 +486,7 @@ export async function logoutUser(
       options
     );
   } finally {
+    bumpAuthMutationEpoch();
     setAccessToken(null);
   }
 }

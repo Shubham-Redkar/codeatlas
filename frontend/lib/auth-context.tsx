@@ -10,7 +10,9 @@ import {
   registerUser,
   setAccessToken,
 } from "./api/client";
+import { adoptTokenResponse } from "./api/account";
 import type {
+  TokenResponse,
   UserLoginRequest,
   UserRegisterRequest,
   UserResponse,
@@ -25,6 +27,8 @@ interface AuthContextValue {
   register: (data: UserRegisterRequest) => Promise<void>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
+  adoptAuthSession: (response: TokenResponse) => void;
+  updateUser: (updatedUser: UserResponse) => void;
 }
 
 const AuthContext = React.createContext<AuthContextValue | undefined>(undefined);
@@ -33,21 +37,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = React.useState<UserResponse | null>(null);
   const [token, setToken] = React.useState<string | null>(getAccessToken());
   const [isLoading, setIsLoading] = React.useState<boolean>(true);
+  const authEpochRef = React.useRef<number>(0);
 
   // Attempt silent refresh on initial mount to restore session from HttpOnly cookie
   React.useEffect(() => {
     let isMounted = true;
+    const startEpoch = authEpochRef.current;
 
     async function initAuth() {
       try {
         const response = await refreshAuthSession();
-        if (isMounted) {
+        if (isMounted && authEpochRef.current === startEpoch) {
           setUser(response.user);
           setToken(response.access_token);
         }
       } catch {
         // No valid session cookie found; user remains unauthenticated
-        if (isMounted) {
+        if (isMounted && authEpochRef.current === startEpoch) {
           setUser(null);
           setToken(null);
           setAccessToken(null);
@@ -93,6 +99,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setIsLoading(true);
     try {
       const response = await loginUser(credentials);
+      authEpochRef.current += 1;
       setUser(response.user);
       setToken(response.access_token);
     } finally {
@@ -104,6 +111,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setIsLoading(true);
     try {
       const response = await registerUser(data);
+      authEpochRef.current += 1;
       setUser(response.user);
       setToken(response.access_token);
     } finally {
@@ -112,6 +120,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const logout = React.useCallback(async () => {
+    authEpochRef.current += 1;
     setIsLoading(true);
     try {
       await logoutUser();
@@ -133,16 +142,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refresh = React.useCallback(async () => {
+    const startEpoch = authEpochRef.current;
     try {
       const response = await refreshAuthSession();
-      setUser(response.user);
-      setToken(response.access_token);
+      if (authEpochRef.current === startEpoch) {
+        setUser(response.user);
+        setToken(response.access_token);
+      }
     } catch (err) {
-      setUser(null);
-      setToken(null);
-      setAccessToken(null);
+      if (authEpochRef.current === startEpoch) {
+        setUser(null);
+        setToken(null);
+        setAccessToken(null);
+      }
       throw err;
     }
+  }, []);
+
+  const adoptAuthSession = React.useCallback((response: TokenResponse) => {
+    authEpochRef.current += 1;
+    adoptTokenResponse(response);
+    setUser(response.user);
+    setToken(response.access_token);
+  }, []);
+
+  const updateUser = React.useCallback((updatedUser: UserResponse) => {
+    setUser(updatedUser);
   }, []);
 
   const value = React.useMemo<AuthContextValue>(
@@ -155,8 +180,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       register,
       logout,
       refresh,
+      adoptAuthSession,
+      updateUser,
     }),
-    [user, token, isLoading, login, register, logout, refresh]
+    [
+      user,
+      token,
+      isLoading,
+      login,
+      register,
+      logout,
+      refresh,
+      adoptAuthSession,
+      updateUser,
+    ]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
