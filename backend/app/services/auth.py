@@ -7,6 +7,7 @@ import httpx
 import jwt
 from fastapi import HTTPException, status
 from jwt import PyJWKClient
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.config import Settings, get_settings
@@ -434,24 +435,31 @@ async def handle_google_oauth_callback(
                 ),
             )
 
-        # Create new user without password
-        user = await create_user(
-            session=session,
-            email=email_clean,
-            hashed_password=None,
-            display_name=str(name).strip(),
-            is_verified=True,
-        )
+        try:
+            # Create new user without password
+            user = await create_user(
+                session=session,
+                email=email_clean,
+                hashed_password=None,
+                display_name=str(name).strip(),
+                is_verified=True,
+            )
 
-        # Create Google identity
-        await create_user_identity(
-            session=session,
-            user_id=user.id,
-            provider="google",
-            provider_user_id=provider_user_id,
-            provider_email=email_clean,
-            is_email_verified=True,
-        )
+            # Create Google identity
+            await create_user_identity(
+                session=session,
+                user_id=user.id,
+                provider="google",
+                provider_user_id=provider_user_id,
+                provider_email=email_clean,
+                is_email_verified=True,
+            )
+        except IntegrityError as exc:
+            await session.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This identity or email is already associated with an existing account.",
+            ) from exc
 
     # Issue refresh token session
     raw_refresh_token = generate_secure_random_token()
@@ -650,22 +658,29 @@ async def handle_github_oauth_callback(
                 ),
             )
 
-        user = await create_user(
-            session=session,
-            email=verified_email,
-            hashed_password=None,
-            display_name=str(name).strip(),
-            is_verified=True,
-        )
+        try:
+            user = await create_user(
+                session=session,
+                email=verified_email,
+                hashed_password=None,
+                display_name=str(name).strip(),
+                is_verified=True,
+            )
 
-        await create_user_identity(
-            session=session,
-            user_id=user.id,
-            provider="github",
-            provider_user_id=provider_user_id,
-            provider_email=verified_email,
-            is_email_verified=True,
-        )
+            await create_user_identity(
+                session=session,
+                user_id=user.id,
+                provider="github",
+                provider_user_id=provider_user_id,
+                provider_email=verified_email,
+                is_email_verified=True,
+            )
+        except IntegrityError as exc:
+            await session.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This identity or email is already associated with an existing account.",
+            ) from exc
 
     # Issue refresh token session
     raw_refresh_token = generate_secure_random_token()
