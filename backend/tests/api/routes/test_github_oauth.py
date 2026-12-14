@@ -10,10 +10,7 @@ from httpx import Response as HttpxResponse
 
 from app.api.dependencies import get_db
 from app.core.config import Settings
-from app.core.security import (
-    consume_oauth_state,
-    create_oauth_state_token,
-)
+from app.core.security import create_oauth_state_token
 from app.database.models import RefreshTokenSession, User, UserIdentity
 from app.main import app as fastapi_app
 from app.services.auth import (
@@ -25,6 +22,8 @@ from app.services.auth import (
 @pytest_asyncio.fixture
 async def github_oauth_client():
     mock_session = AsyncMock()
+    mock_session.add = MagicMock()
+    mock_session.execute = AsyncMock(return_value=MagicMock())
 
     async def override_get_db():
         yield mock_session
@@ -224,13 +223,11 @@ async def test_github_callback_state_already_consumed_replay(github_oauth_client
         nonce="test-nonce",
         settings=settings,
     )
-    # Decode and consume state once in-memory
-    from app.core.security import decode_oauth_state_token
 
-    payload = decode_oauth_state_token(cookie_token, settings)
-    assert consume_oauth_state(str(payload["jti"]), int(payload["exp"])) is True
-
-    with patch("app.api.routes.auth.get_settings", return_value=settings):
+    with (
+        patch("app.api.routes.auth.get_settings", return_value=settings),
+        patch("app.api.routes.auth.consume_security_token", return_value=False),
+    ):
         github_oauth_client.cookies.set("codeatlas_oauth_state", cookie_token)
         response = await github_oauth_client.get(
             "/api/v1/auth/github/callback",
@@ -238,6 +235,33 @@ async def test_github_callback_state_already_consumed_replay(github_oauth_client
         )
         assert response.status_code == 307
         assert "error=state_already_consumed" in response.headers["location"]
+
+
+@pytest.mark.asyncio
+async def test_github_callback_replay_db_failure_fails_closed(github_oauth_client):
+    settings = _get_test_settings()
+    state = "db-fail-gh-123"
+    cookie_token = create_oauth_state_token(
+        state=state,
+        code_verifier="test-verifier",
+        nonce="test-nonce",
+        settings=settings,
+    )
+
+    with (
+        patch("app.api.routes.auth.get_settings", return_value=settings),
+        patch(
+            "app.api.routes.auth.consume_security_token",
+            side_effect=RuntimeError("DB unavailable"),
+        ),
+    ):
+        github_oauth_client.cookies.set("codeatlas_oauth_state", cookie_token)
+        response = await github_oauth_client.get(
+            "/api/v1/auth/github/callback",
+            params={"code": "some-code", "state": state},
+        )
+        assert response.status_code == 307
+        assert "error=server_error" in response.headers["location"]
 
 
 @pytest.mark.asyncio

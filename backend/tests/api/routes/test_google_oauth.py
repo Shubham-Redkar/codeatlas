@@ -26,6 +26,8 @@ from app.main import app as fastapi_app
 @pytest_asyncio.fixture
 async def oauth_client():
     mock_session = AsyncMock()
+    mock_session.add = MagicMock()
+    mock_session.execute = AsyncMock(return_value=MagicMock())
 
     async def override_get_db():
         yield mock_session
@@ -271,11 +273,10 @@ async def test_google_callback_replayed_state_cookie_rejected(oauth_client):
         settings=settings,
     )
 
-    # Decode and pre-consume the jti
-    decoded = decode_oauth_state_token(cookie_token, settings=settings)
-    consume_oauth_state(str(decoded["jti"]), int(decoded["exp"]))
-
-    with patch("app.api.routes.auth.get_settings", return_value=settings):
+    with (
+        patch("app.api.routes.auth.get_settings", return_value=settings),
+        patch("app.api.routes.auth.consume_security_token", return_value=False),
+    ):
         oauth_client.cookies.set("codeatlas_oauth_state", cookie_token)
         response = await oauth_client.get(
             "/api/v1/auth/google/callback",
@@ -283,6 +284,34 @@ async def test_google_callback_replayed_state_cookie_rejected(oauth_client):
         )
         assert response.status_code == 307
         assert "error=state_already_consumed" in response.headers["location"]
+
+
+@pytest.mark.asyncio
+async def test_google_callback_replay_db_failure_fails_closed(oauth_client):
+    """If durable replay protection DB fails, callback fails securely instead of bypassing."""
+    settings = _get_test_settings()
+    state = "db-fail-state-123"
+    cookie_token = create_oauth_state_token(
+        state=state,
+        code_verifier="test-verifier",
+        nonce="test-nonce",
+        settings=settings,
+    )
+
+    with (
+        patch("app.api.routes.auth.get_settings", return_value=settings),
+        patch(
+            "app.api.routes.auth.consume_security_token",
+            side_effect=RuntimeError("DB unavailable"),
+        ),
+    ):
+        oauth_client.cookies.set("codeatlas_oauth_state", cookie_token)
+        response = await oauth_client.get(
+            "/api/v1/auth/google/callback",
+            params={"code": "some-code", "state": state},
+        )
+        assert response.status_code == 307
+        assert "error=server_error" in response.headers["location"]
 
 
 # ---------------------------------------------------------------------------

@@ -9,6 +9,7 @@ from .code_chunk import (
     search_similar_code_chunks,
     update_code_chunk_embeddings,
 )
+from .consumed_security_token import consume_security_token, purge_expired_security_tokens
 from .file_dependency import (
     get_file_dependencies,
     get_file_dependents,
@@ -45,6 +46,7 @@ from .user_identity import (
 )
 
 __all__ = [
+    "consume_security_token",
     "create_refresh_token",
     "create_repository",
     "create_repository_file",
@@ -72,6 +74,7 @@ __all__ = [
     "get_user_by_id",
     "get_user_identities_by_user_id",
     "get_user_identity_by_provider",
+    "purge_expired_security_tokens",
     "replace_code_chunks",
     "replace_file_dependencies",
     "replace_symbol_relationships",

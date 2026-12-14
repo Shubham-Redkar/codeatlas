@@ -1,4 +1,5 @@
 import logging
+from datetime import UTC, datetime
 from typing import Annotated
 from urllib.parse import urlencode
 
@@ -9,12 +10,12 @@ from pydantic import BaseModel, Field
 
 from ...core.config import Settings, get_settings
 from ...core.security import (
-    consume_oauth_state,
     create_oauth_state_token,
     decode_oauth_state_token,
     generate_pkce_pair,
     generate_secure_random_token,
 )
+from ...database.repositories import consume_security_token
 from ...schemas.auth import (
     TokenResponse,
     UserLoginRequest,
@@ -364,8 +365,25 @@ async def google_auth_callback(
             "Missing PKCE verifier, nonce, or identifier in state payload.",
         )
 
-    # Strictly enforce single-use state token to prevent replay
-    if not consume_oauth_state(jti, exp):
+    # Strictly enforce durable single-use state token to prevent replay across workers/restarts
+    try:
+        consumed = await consume_security_token(
+            session,
+            purpose="oauth_login",
+            jti=jti,
+            expires_at=datetime.fromtimestamp(exp, tz=UTC),
+        )
+        if consumed:
+            await session.commit()
+    except Exception:
+        logger.exception("Durable OAuth replay-protection check failed for jti=%s", jti)
+        return _error_redirect(
+            settings,
+            "server_error",
+            "Security state verification is temporarily unavailable.",
+        )
+
+    if not consumed:
         logger.warning("OAuth state replay detected: jti=%s", jti)
         return _error_redirect(
             settings,
@@ -593,10 +611,29 @@ async def github_auth_callback(
         _delete_oauth_state_cookie(resp)
         return resp
 
-    # 5. Enforce single-use replay defense
+    # 5. Enforce durable single-use replay defense across workers and restarts
     jti = str(state_payload.get("jti", ""))
     exp = int(state_payload.get("exp", 0))
-    if not consume_oauth_state(jti, exp):
+    try:
+        consumed = await consume_security_token(
+            session,
+            purpose="oauth_login",
+            jti=jti,
+            expires_at=datetime.fromtimestamp(exp, tz=UTC),
+        )
+        if consumed:
+            await session.commit()
+    except Exception:
+        logger.exception("Durable GitHub OAuth replay-protection check failed for jti=%s", jti)
+        resp = _error_redirect(
+            settings,
+            "server_error",
+            "Security state verification is temporarily unavailable.",
+        )
+        _delete_oauth_state_cookie(resp)
+        return resp
+
+    if not consumed:
         logger.warning("GitHub OAuth state token replay attempted: jti=%s", jti)
         resp = _error_redirect(
             settings,
