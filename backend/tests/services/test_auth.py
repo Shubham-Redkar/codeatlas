@@ -216,11 +216,23 @@ async def test_refresh_user_session_reuse_detection() -> None:
         expires_at=datetime.now(UTC) + timedelta(days=7),
     )
 
-    mock_execute = MagicMock()
-    mock_execute.scalar_one_or_none.return_value = revoked_token_record
-    session.execute.return_value = mock_execute
+    active_user = User(
+        id=revoked_token_record.user_id,
+        email="reuse@codeatlas.dev",
+        hashed_password="hash",
+        display_name="Reuse",
+        is_active=True,
+    )
 
-    with pytest.raises(HTTPException) as exc:
+    with (
+        patch("app.services.auth.get_refresh_token_by_hash", return_value=revoked_token_record),
+        patch("app.services.auth.get_user_by_id_for_update", return_value=active_user),
+        patch(
+            "app.services.auth.get_refresh_token_by_id_for_update",
+            return_value=revoked_token_record,
+        ),
+        pytest.raises(HTTPException) as exc,
+    ):
         await refresh_user_session(session, "raw-token-that-was-revoked")
     assert exc.value.status_code == status.HTTP_401_UNAUTHORIZED
     assert "token reuse" in exc.value.detail.lower()
@@ -239,11 +251,23 @@ async def test_refresh_user_session_expired() -> None:
         expires_at=datetime.now(UTC) - timedelta(seconds=10),  # Expired
     )
 
-    mock_execute = MagicMock()
-    mock_execute.scalar_one_or_none.return_value = expired_token_record
-    session.execute.return_value = mock_execute
+    active_user = User(
+        id=expired_token_record.user_id,
+        email="expired@codeatlas.dev",
+        hashed_password="hash",
+        display_name="Expired",
+        is_active=True,
+    )
 
-    with pytest.raises(HTTPException) as exc:
+    with (
+        patch("app.services.auth.get_refresh_token_by_hash", return_value=expired_token_record),
+        patch("app.services.auth.get_user_by_id_for_update", return_value=active_user),
+        patch(
+            "app.services.auth.get_refresh_token_by_id_for_update",
+            return_value=expired_token_record,
+        ),
+        pytest.raises(HTTPException) as exc,
+    ):
         await refresh_user_session(session, "raw-token-expired")
     assert exc.value.status_code == status.HTTP_401_UNAUTHORIZED
     assert "expired" in exc.value.detail.lower()
@@ -377,7 +401,8 @@ async def test_refresh_user_session_success() -> None:
 
     with (
         patch("app.services.auth.get_refresh_token_by_hash", return_value=stored_token),
-        patch("app.services.auth.get_user_by_id", return_value=user),
+        patch("app.services.auth.get_user_by_id_for_update", return_value=user),
+        patch("app.services.auth.get_refresh_token_by_id_for_update", return_value=stored_token),
         patch("app.services.auth.revoke_refresh_token") as mock_revoke,
         patch("app.services.auth.create_refresh_token") as mock_create_token,
     ):
@@ -420,7 +445,7 @@ async def test_refresh_user_session_user_inactive_or_missing() -> None:
 
     with (
         patch("app.services.auth.get_refresh_token_by_hash", return_value=stored_token),
-        patch("app.services.auth.get_user_by_id", return_value=None),
+        patch("app.services.auth.get_user_by_id_for_update", return_value=None),
     ):
         with pytest.raises(HTTPException) as exc:
             await refresh_user_session(session, "token-for-missing-user")

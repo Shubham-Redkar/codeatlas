@@ -86,7 +86,11 @@ async def test_set_initial_password_success_replay_and_policy(
     await db_session.flush()
 
     access_token = create_access_token(
-        user.id, user.email, settings=settings, session_family=fam_current
+        user.id,
+        user.email,
+        settings=settings,
+        session_family=fam_current,
+        security_version=user.security_version,
     )
 
     # GitHub session assurance must be rejected for set_password
@@ -200,6 +204,87 @@ async def test_set_initial_password_success_replay_and_policy(
 
 
 @pytest.mark.asyncio
+async def test_password_endpoints_validation_and_missing_prerequisites(
+    pwd_client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    settings = get_settings()
+    oauth_user = User(
+        email=f"edge-oauth-{uuid4()}@codeatlas.dev",
+        hashed_password=None,
+        display_name="Edge OAuth",
+        is_active=True,
+        is_verified=True,
+    )
+    pwd_user = User(
+        email=f"edge-pwd-{uuid4()}@codeatlas.dev",
+        hashed_password=hash_password("ValidPass123!"),
+        display_name="Edge Pwd",
+        is_active=True,
+        is_verified=True,
+    )
+    db_session.add_all([oauth_user, pwd_user])
+    await db_session.flush()
+
+    fam1, fam2 = uuid4(), uuid4()
+    raw1, raw2 = generate_secure_random_token(), generate_secure_random_token()
+    await create_refresh_token(
+        db_session,
+        oauth_user.id,
+        hash_token(raw1),
+        datetime.now(UTC) + timedelta(days=7),
+        token_family=fam1,
+    )
+    await create_refresh_token(
+        db_session,
+        pwd_user.id,
+        hash_token(raw2),
+        datetime.now(UTC) + timedelta(days=7),
+        token_family=fam2,
+    )
+    await db_session.flush()
+
+    tok1 = create_access_token(
+        oauth_user.id,
+        oauth_user.email,
+        settings=settings,
+        session_family=fam1,
+        security_version=oauth_user.security_version,
+    )
+    tok2 = create_access_token(
+        pwd_user.id,
+        pwd_user.email,
+        settings=settings,
+        session_family=fam2,
+        security_version=pwd_user.security_version,
+    )
+
+    # Missing X-Reauth-Token on /password/set -> 401
+    no_reauth = await pwd_client.post(
+        "/api/v1/account/password/set",
+        json={"new_password": "StrongPassword1!"},
+        headers={"Authorization": f"Bearer {tok1}", "Cookie": f"codeatlas_refresh_token={raw1}"},
+    )
+    assert no_reauth.status_code == 401
+
+    # /password/change on OAuth-only user -> 400
+    no_pwd_chg = await pwd_client.post(
+        "/api/v1/account/password/change",
+        json={"current_password": "ValidPass123!", "new_password": "StrongPassword2!"},
+        headers={"Authorization": f"Bearer {tok1}", "Cookie": f"codeatlas_refresh_token={raw1}"},
+    )
+    assert no_pwd_chg.status_code == 400
+
+    # /password/change with same password -> 400
+    same_pwd = await pwd_client.post(
+        "/api/v1/account/password/change",
+        json={"current_password": "ValidPass123!", "new_password": "ValidPass123!"},
+        headers={"Authorization": f"Bearer {tok2}", "Cookie": f"codeatlas_refresh_token={raw2}"},
+    )
+    assert same_pwd.status_code == 400
+
+
+@pytest.mark.asyncio
 async def test_change_password_revokes_other_sessions_and_invalidates_outstanding_proofs(
     pwd_client: AsyncClient,
     db_session: AsyncSession,
@@ -238,7 +323,11 @@ async def test_change_password_revokes_other_sessions_and_invalidates_outstandin
     await db_session.flush()
 
     access_token = create_access_token(
-        user.id, user.email, settings=settings, session_family=fam_current
+        user.id,
+        user.email,
+        settings=settings,
+        session_family=fam_current,
+        security_version=user.security_version,
     )
 
     # Outstanding reauth proof issued at security_version=user.security_version (1)
@@ -353,7 +442,9 @@ async def test_concurrent_set_password_requests_allow_only_one_winner() -> None:
         )
         await seed_session.commit()
 
-    access_token = create_access_token(user_id, email, settings=settings, session_family=family)
+    access_token = create_access_token(
+        user_id, email, settings=settings, session_family=family, security_version=1
+    )
     proof1, _ = create_reauth_proof(
         user_id=user_id,
         session_family=family,

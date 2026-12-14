@@ -84,10 +84,18 @@ async def test_reauthenticate_password_endpoint_and_token_separation(
     await db_session.flush()
 
     pwd_access = create_access_token(
-        pwd_user.id, pwd_user.email, settings=settings, session_family=fam_pwd
+        pwd_user.id,
+        pwd_user.email,
+        settings=settings,
+        session_family=fam_pwd,
+        security_version=pwd_user.security_version,
     )
     oauth_access = create_access_token(
-        oauth_user.id, oauth_user.email, settings=settings, session_family=fam_oauth
+        oauth_user.id,
+        oauth_user.email,
+        settings=settings,
+        session_family=fam_oauth,
+        security_version=oauth_user.security_version,
     )
 
     # 1. Valid password reauth succeeds with Cache-Control: no-store

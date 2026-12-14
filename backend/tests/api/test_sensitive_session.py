@@ -189,7 +189,11 @@ async def test_get_sensitive_session_enforcement(db_session: AsyncSession) -> No
     await db_session.flush()
 
     bound_token = create_access_token(
-        user.id, user.email, settings=settings, session_family=family_a
+        user.id,
+        user.email,
+        settings=settings,
+        session_family=family_a,
+        security_version=user.security_version,
     )
     legacy_token = create_access_token(user.id, user.email, settings=settings, session_family=None)
 

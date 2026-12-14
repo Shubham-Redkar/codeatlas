@@ -81,6 +81,7 @@ async def _create_user_with_identity_and_session(
         user.email,
         settings=get_settings(),
         session_family=family,
+        security_version=user.security_version,
     )
     return user, access_token, raw_refresh, family
 
@@ -125,8 +126,8 @@ async def test_google_reauth_start_callback_exchange_and_replay_rejection(
         auth_url = start_resp.json()["authorization_url"]
         parsed = urlparse(auth_url)
         qs = parse_qs(parsed.query)
-        assert qs["prompt"] == ["login"]
-        assert qs["max_age"] == ["300"]
+        assert qs["prompt"] == ["select_account"]
+        assert "max_age" not in qs
         assert qs["code_challenge_method"] == ["S256"]
         assert "auth_time" in qs["claims"][0]
         assert qs["login_hint"] == ["ada@example.com"]
@@ -190,7 +191,11 @@ async def test_google_reauth_start_callback_exchange_and_replay_rejection(
         )
         await db_session.flush()
         other_access = create_access_token(
-            user.id, user.email, settings=settings, session_family=other_family
+            user.id,
+            user.email,
+            settings=settings,
+            session_family=other_family,
+            security_version=user.security_version,
         )
         cross_sess = await oauth_reauth_client.post(
             "/api/v1/account/reauthenticate/exchange",
@@ -465,55 +470,168 @@ async def test_github_reauth_rejects_set_password_and_allows_identity_ops(
         mock_acct_settings.return_value = mock_settings
         mock_route_settings.return_value = mock_settings
 
-        # GitHub cannot satisfy set_password fresh credential requirement
-        set_pwd_start = await oauth_reauth_client.post(
-            "/api/v1/account/reauthenticate/oauth/github/start",
+        # GitHub cannot satisfy set_password, link_identity, or unlink_identity
+        for body in (
+            {"purpose": "set_password"},
+            {"purpose": "link_identity", "target": "google"},
+            {"purpose": "unlink_identity", "target": "github"},
+        ):
+            gh_start = await oauth_reauth_client.post(
+                "/api/v1/account/reauthenticate/oauth/github/start",
+                json=body,
+                headers={
+                    "Authorization": f"Bearer {access_token}",
+                    "Cookie": f"codeatlas_refresh_token={raw_refresh}",
+                },
+            )
+            assert gh_start.status_code == 403
+
+        # GitHub callback also fails securely if invoked with a crafted state cookie
+        gh_state_cookie = create_oauth_state_token(
+            state="gh-state-1",
+            code_verifier="v1",
+            nonce="n1",
+            settings=mock_settings,
+            intent="reauthenticate",
+            user_id=user.id,
+            session_family=uuid4(),
+            provider="github",
+            expected_subject="987654",
+            purpose="unlink_identity",
+            target="github",
+            security_version=user.security_version,
+        )
+        cb_resp = await oauth_reauth_client.get(
+            "/api/v1/account/reauthenticate/oauth/github/callback?code=gh-code&state=gh-state-1",
+            headers={"Cookie": f"codeatlas_reauth_oauth_state={gh_state_cookie}"},
+            follow_redirects=False,
+        )
+        assert cb_resp.status_code == 302
+        assert "reason=unsupported_assurance" in cb_resp.headers["location"]
+        assert "codeatlas_reauth_handoff" not in cb_resp.cookies
+
+
+@pytest.mark.asyncio
+async def test_google_reauth_rejects_missing_malformed_future_auth_time_and_bounds_ttl(
+    oauth_reauth_client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    user, access_token, raw_refresh, _ = await _create_user_with_identity_and_session(
+        db_session,
+        provider="google",
+        provider_user_id="google-auth-time-sub",
+        provider_email="ada@example.com",
+    )
+    settings = get_settings()
+
+    with (
+        patch("app.services.account.get_settings") as mock_acct_settings,
+        patch("app.api.routes.account.get_settings") as mock_route_settings,
+    ):
+        mock_settings = settings.model_copy(
+            update={
+                "google_client_id": "test-google-client-id",
+                "google_client_secret": "test-google-secret",
+            }
+        )
+        mock_acct_settings.return_value = mock_settings
+        mock_route_settings.return_value = mock_settings
+
+        mock_token_resp = MagicMock()
+        mock_token_resp.status_code = 200
+        mock_token_resp.json.return_value = {"id_token": "mock-id-token"}
+        mock_http_client = AsyncMock()
+        mock_http_client.__aenter__.return_value = mock_http_client
+        mock_http_client.post.return_value = mock_token_resp
+
+        now_ts = int(datetime.now(UTC).timestamp())
+        bad_cases = [
+            (
+                "missing_auth_time",
+                {"sub": "google-auth-time-sub", "email": "ada@example.com"},
+            ),
+            (
+                "invalid_auth_time",
+                {"sub": "google-auth-time-sub", "auth_time": "not-an-int"},
+            ),
+            (
+                "invalid_auth_time",
+                {"sub": "google-auth-time-sub", "auth_time": True},
+            ),
+            (
+                "future_auth_time",
+                {"sub": "google-auth-time-sub", "auth_time": now_ts + 120},
+            ),
+            (
+                "subject_mismatch",
+                {
+                    "sub": "different-sub-same-email",
+                    "email": "ada@example.com",
+                    "auth_time": now_ts - 10,
+                },
+            ),
+        ]
+
+        for expected_reason, claims in bad_cases:
+            s_resp = await oauth_reauth_client.post(
+                "/api/v1/account/reauthenticate/oauth/google/start",
+                json={"purpose": "set_password"},
+                headers={
+                    "Authorization": f"Bearer {access_token}",
+                    "Cookie": f"codeatlas_refresh_token={raw_refresh}",
+                },
+            )
+            qs = parse_qs(urlparse(s_resp.json()["authorization_url"]).query)
+            state, nonce = qs["state"][0], qs["nonce"][0]
+            state_cookie = s_resp.cookies.get("codeatlas_reauth_oauth_state")
+            assert state_cookie
+
+            payload = {**claims, "nonce": nonce}
+            with (
+                patch("app.api.routes.account.httpx.AsyncClient", return_value=mock_http_client),
+                patch("app.api.routes.account.validate_google_id_token", return_value=payload),
+            ):
+                cb = await oauth_reauth_client.get(
+                    f"/api/v1/account/reauthenticate/oauth/google/callback?code=c&state={state}",
+                    headers={"Cookie": f"codeatlas_reauth_oauth_state={state_cookie}"},
+                    follow_redirects=False,
+                )
+            assert cb.status_code == 302
+            assert f"reason={expected_reason}" in cb.headers["location"]
+            assert "codeatlas_reauth_handoff" not in cb.cookies
+
+        # Handoff exchange must NOT extend the 300s window from auth_time
+        s_ok = await oauth_reauth_client.post(
+            "/api/v1/account/reauthenticate/oauth/google/start",
             json={"purpose": "set_password"},
             headers={
                 "Authorization": f"Bearer {access_token}",
                 "Cookie": f"codeatlas_refresh_token={raw_refresh}",
             },
         )
-        assert set_pwd_start.status_code == 403
+        qs_ok = parse_qs(urlparse(s_ok.json()["authorization_url"]).query)
+        state_ok, nonce_ok = qs_ok["state"][0], qs_ok["nonce"][0]
+        cookie_ok = s_ok.cookies.get("codeatlas_reauth_oauth_state")
+        assert cookie_ok
 
-        # GitHub can re-verify for unlink_identity
-        start_resp = await oauth_reauth_client.post(
-            "/api/v1/account/reauthenticate/oauth/github/start",
-            json={"purpose": "unlink_identity", "target": "github"},
-            headers={
-                "Authorization": f"Bearer {access_token}",
-                "Cookie": f"codeatlas_refresh_token={raw_refresh}",
-            },
-        )
-        assert start_resp.status_code == 200
-        qs = parse_qs(urlparse(start_resp.json()["authorization_url"]).query)
-        state = qs["state"][0]
-        state_cookie = start_resp.cookies.get("codeatlas_reauth_oauth_state")
-        assert state_cookie
-
-        mock_token_resp = MagicMock()
-        mock_token_resp.status_code = 200
-        mock_token_resp.json.return_value = {"access_token": "gh-temp-token"}
-
-        mock_user_resp = MagicMock()
-        mock_user_resp.status_code = 200
-        mock_user_resp.json.return_value = {"id": 987654, "login": "octocat"}
-
-        mock_http_client = AsyncMock()
-        mock_http_client.__aenter__.return_value = mock_http_client
-        mock_http_client.post.return_value = mock_token_resp
-        mock_http_client.get.return_value = mock_user_resp
-
-        with patch("app.api.routes.account.httpx.AsyncClient", return_value=mock_http_client):
-            cb_resp = await oauth_reauth_client.get(
-                f"/api/v1/account/reauthenticate/oauth/github/callback?code=gh-code&state={state}",
-                headers={"Cookie": f"codeatlas_reauth_oauth_state={state_cookie}"},
+        with (
+            patch("app.api.routes.account.httpx.AsyncClient", return_value=mock_http_client),
+            patch(
+                "app.api.routes.account.validate_google_id_token",
+                return_value={
+                    "sub": "google-auth-time-sub",
+                    "nonce": nonce_ok,
+                    "auth_time": now_ts - 240,
+                },
+            ),
+        ):
+            cb_ok = await oauth_reauth_client.get(
+                f"/api/v1/account/reauthenticate/oauth/google/callback?code=ok&state={state_ok}",
+                headers={"Cookie": f"codeatlas_reauth_oauth_state={cookie_ok}"},
                 follow_redirects=False,
             )
-
-        assert cb_resp.status_code == 302
-        assert "reauth_status=success" in cb_resp.headers["location"]
-        handoff_cookie = cb_resp.cookies.get("codeatlas_reauth_handoff")
+        assert cb_ok.status_code == 302
+        handoff_cookie = cb_ok.cookies.get("codeatlas_reauth_handoff")
         assert handoff_cookie
 
         ex_resp = await oauth_reauth_client.post(
@@ -527,6 +645,81 @@ async def test_github_reauth_rejects_set_password_and_allows_identity_ops(
             },
         )
         assert ex_resp.status_code == 200
-        assert ex_resp.json()["assurance_level"] == "github_session_reauth"
-        assert ex_resp.json()["purpose"] == "unlink_identity"
-        assert ex_resp.json()["target"] == "github"
+        assert 1 <= ex_resp.json()["expires_in"] <= 65
+
+
+@pytest.mark.asyncio
+async def test_oauth_reauth_callback_and_exchange_edge_failures(
+    oauth_reauth_client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    user, access_token, raw_refresh, family = await _create_user_with_identity_and_session(
+        db_session,
+        provider="google",
+        provider_user_id="google-edge-sub",
+        provider_email="edge@example.com",
+    )
+    settings = get_settings()
+
+    # Callback edge failures
+    err_cb = await oauth_reauth_client.get(
+        "/api/v1/account/reauthenticate/oauth/google/callback?error=access_denied",
+        follow_redirects=False,
+    )
+    assert err_cb.status_code == 302
+    assert "reason=provider_access_denied" in err_cb.headers["location"]
+
+    missing_cb = await oauth_reauth_client.get(
+        "/api/v1/account/reauthenticate/oauth/google/callback?code=only-code",
+        follow_redirects=False,
+    )
+    assert missing_cb.status_code == 302
+    assert "reason=missing_callback_parameters" in missing_cb.headers["location"]
+
+    bad_state_cb = await oauth_reauth_client.get(
+        "/api/v1/account/reauthenticate/oauth/google/callback?code=c&state=s",
+        headers={"Cookie": "codeatlas_reauth_oauth_state=not-a-jwt"},
+        follow_redirects=False,
+    )
+    assert bad_state_cb.status_code == 302
+    assert "reason=invalid_state" in bad_state_cb.headers["location"]
+
+    reauth_state_cookie = create_oauth_state_token(
+        state="expected-s",
+        code_verifier="verifier",
+        nonce="nonce-1",
+        settings=settings,
+        intent="reauthenticate",
+        user_id=user.id,
+        session_family=family,  # type: ignore[arg-type]
+        provider="google",
+        expected_subject="google-edge-sub",
+        purpose="set_password",
+        security_version=user.security_version,
+    )
+
+    prov_mismatch_cb = await oauth_reauth_client.get(
+        "/api/v1/account/reauthenticate/oauth/github/callback?code=c&state=expected-s",
+        headers={"Cookie": f"codeatlas_reauth_oauth_state={reauth_state_cookie}"},
+        follow_redirects=False,
+    )
+    assert prov_mismatch_cb.status_code == 302
+    assert "reason=provider_mismatch" in prov_mismatch_cb.headers["location"]
+
+    state_mismatch_cb = await oauth_reauth_client.get(
+        "/api/v1/account/reauthenticate/oauth/google/callback?code=c&state=wrong-s",
+        headers={"Cookie": f"codeatlas_reauth_oauth_state={reauth_state_cookie}"},
+        follow_redirects=False,
+    )
+    assert state_mismatch_cb.status_code == 302
+    assert "reason=state_mismatch" in state_mismatch_cb.headers["location"]
+
+    # Missing handoff cookie on /exchange -> 401
+    missing_ex = await oauth_reauth_client.post(
+        "/api/v1/account/reauthenticate/exchange",
+        headers={
+            "Authorization": f"Bearer {access_token}",
+            "Cookie": f"codeatlas_refresh_token={raw_refresh}",
+        },
+    )
+    assert missing_ex.status_code == 401
