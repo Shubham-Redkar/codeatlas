@@ -2,14 +2,22 @@ export type WorkspaceSection =
   | "repositories"
   | "explorer"
   | "graph"
-  | "reasoning";
+  | "reasoning"
+  | "settings";
 
 export interface NavItemConfig {
   id: WorkspaceSection;
   title: string;
   description: string;
-  iconName: "FolderGit2" | "FileCode2" | "GitFork" | "Search";
+  iconName: "FolderGit2" | "FileCode2" | "GitFork" | "Search" | "Settings";
 }
+
+export const SETTINGS_NAV_ITEM: NavItemConfig = {
+  id: "settings",
+  title: "Account Settings",
+  description: "Profile, password & sign-in methods",
+  iconName: "Settings",
+};
 
 export const WORKSPACE_NAV_CONFIG: NavItemConfig[] = [
   {

@@ -14,12 +14,14 @@ import {
   LogIn,
   LogOut,
   Search,
+  Settings,
   Sparkles,
   X,
 } from "lucide-react";
 
 import { useAuth } from "@/lib/auth-context";
 import {
+  SETTINGS_NAV_ITEM,
   WORKSPACE_NAV_CONFIG,
   type WorkspaceSection,
   type NavItemConfig,
@@ -35,6 +37,7 @@ const ICON_MAP: Record<NavItemConfig["iconName"], React.ComponentType<{ classNam
   FileCode2,
   GitFork,
   Search,
+  Settings,
 };
 
 interface SidebarNavProps {
@@ -166,12 +169,34 @@ export function SidebarNav({
       <div className="pt-3 border-t border-sidebar-border/60 flex flex-col items-center gap-2">
         {isAuthenticated && user ? (
           <>
-            <div
-              className="h-8 w-8 rounded-full bg-primary/20 text-primary flex items-center justify-center font-bold text-xs shrink-0 cursor-pointer"
-              title={`${user.display_name} (${user.email})`}
+            <button
+              type="button"
+              onClick={() => onSelectSection("settings")}
+              title={`${SETTINGS_NAV_ITEM.title} — ${user.display_name}`}
+              aria-label="Account Settings"
+              aria-current={activeSection === "settings" ? "page" : undefined}
+              className={`h-8 w-8 rounded-full flex items-center justify-center font-bold text-xs shrink-0 cursor-pointer transition-all ${
+                activeSection === "settings"
+                  ? "bg-primary text-primary-foreground ring-2 ring-primary/40"
+                  : "bg-primary/20 text-primary hover:bg-primary/30"
+              }`}
             >
               {user.display_name.charAt(0).toUpperCase()}
-            </div>
+            </button>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              onClick={() => onSelectSection("settings")}
+              title="Account Settings"
+              aria-label="Account Settings"
+              className={
+                activeSection === "settings"
+                  ? "text-primary bg-primary/10"
+                  : "text-muted-foreground hover:text-foreground"
+              }
+            >
+              <Settings className="h-4 w-4" />
+            </Button>
             <Button
               variant="ghost"
               size="icon-sm"
@@ -357,30 +382,66 @@ export function SidebarNav({
         {/* User Authentication Profile Widget */}
         <div>
           {isAuthenticated && user ? (
-            <div className="rounded-xl border border-border bg-card/60 p-2.5 flex items-center justify-between shadow-subtle">
-              <div className="flex items-center gap-2.5 overflow-hidden">
-                <div className="h-8 w-8 rounded-full bg-primary/20 text-primary flex items-center justify-center font-bold text-xs shrink-0 ring-1 ring-primary/30">
-                  {user.display_name.charAt(0).toUpperCase()}
-                </div>
-                <div className="overflow-hidden">
-                  <p className="text-xs font-semibold text-foreground truncate">
-                    {user.display_name}
-                  </p>
-                  <p className="text-[11px] text-muted-foreground truncate">
-                    {user.email}
-                  </p>
+            <div className="space-y-2">
+              <div
+                className={`rounded-xl border p-2.5 flex items-center justify-between shadow-subtle transition-colors ${
+                  activeSection === "settings"
+                    ? "border-primary/40 bg-primary/5"
+                    : "border-border bg-card/60"
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSelectSection("settings");
+                    onCloseMobile();
+                  }}
+                  className="flex items-center gap-2.5 overflow-hidden text-left flex-1 min-w-0 cursor-pointer group"
+                  aria-label="Open account settings"
+                >
+                  <div className="h-8 w-8 rounded-full bg-primary/20 text-primary flex items-center justify-center font-bold text-xs shrink-0 ring-1 ring-primary/30">
+                    {user.display_name.charAt(0).toUpperCase()}
+                  </div>
+                  <div className="overflow-hidden min-w-0">
+                    <p className="text-xs font-semibold text-foreground truncate group-hover:text-primary transition-colors">
+                      {user.display_name}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground truncate">
+                      {user.email}
+                    </p>
+                  </div>
+                </button>
+                <div className="flex items-center gap-0.5 shrink-0">
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={() => {
+                      onSelectSection("settings");
+                      onCloseMobile();
+                    }}
+                    title="Account Settings"
+                    aria-label="Account Settings"
+                    aria-current={activeSection === "settings" ? "page" : undefined}
+                    className={`cursor-pointer ${
+                      activeSection === "settings"
+                        ? "text-primary bg-primary/10"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    <Settings className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={handleLogout}
+                    title="Sign out"
+                    aria-label="Sign out"
+                    className="text-muted-foreground hover:text-destructive shrink-0 cursor-pointer"
+                  >
+                    <LogOut className="h-4 w-4" />
+                  </Button>
                 </div>
               </div>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                onClick={handleLogout}
-                title="Sign out"
-                aria-label="Sign out"
-                className="text-muted-foreground hover:text-destructive shrink-0 cursor-pointer"
-              >
-                <LogOut className="h-4 w-4" />
-              </Button>
             </div>
           ) : (
             <Link

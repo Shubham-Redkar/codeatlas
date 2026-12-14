@@ -8,9 +8,11 @@ import {
   GitFork,
   Menu,
   Search,
+  Settings,
 } from "lucide-react";
 
 import {
+  SETTINGS_NAV_ITEM,
   WORKSPACE_NAV_CONFIG,
   type WorkspaceSection,
 } from "@/lib/navigation";
@@ -24,6 +26,7 @@ import { RepositoryIngestionForm } from "./repository-ingestion-form";
 import { ReasoningInterface } from "./reasoning-interface";
 import { CodeExplorer } from "./code-explorer";
 import { DependencyGraph } from "./dependency-graph";
+import { AccountSettings } from "./account-settings";
 import { useAuth } from "@/lib/auth-context";
 
 const SECTION_ICONS = {
@@ -31,12 +34,28 @@ const SECTION_ICONS = {
   explorer: FileCode2,
   graph: GitFork,
   reasoning: Search,
+  settings: Settings,
 };
+
+function readSectionFromUrl(): WorkspaceSection {
+  if (typeof window === "undefined") return "repositories";
+  const param = new URLSearchParams(window.location.search).get("section");
+  if (
+    param === "repositories" ||
+    param === "explorer" ||
+    param === "graph" ||
+    param === "reasoning" ||
+    param === "settings"
+  ) {
+    return param;
+  }
+  return "repositories";
+}
 
 export function WorkspaceShell() {
   const { isAuthenticated } = useAuth();
   const [activeSection, setActiveSection] =
-    React.useState<WorkspaceSection>("repositories");
+    React.useState<WorkspaceSection>(readSectionFromUrl);
   const [activeRepository, setActiveRepository] =
     React.useState<RepositoryResponse | null>(null);
   const [isMobileNavOpen, setIsMobileNavOpen] = React.useState(false);
@@ -116,16 +135,39 @@ export function WorkspaceShell() {
   };
 
   const currentNavItem =
-    WORKSPACE_NAV_CONFIG.find((item) => item.id === activeSection) ||
-    WORKSPACE_NAV_CONFIG[0];
+    [...WORKSPACE_NAV_CONFIG, SETTINGS_NAV_ITEM].find(
+      (item) => item.id === activeSection,
+    ) || WORKSPACE_NAV_CONFIG[0];
   const SectionIcon = SECTION_ICONS[currentNavItem.id];
+
+  const handleSelectSection = React.useCallback((section: WorkspaceSection) => {
+    setActiveSection(section);
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      if (section === "repositories") {
+        url.searchParams.delete("section");
+      } else {
+        url.searchParams.set("section", section);
+      }
+      const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+      window.history.replaceState(null, "", nextUrl);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    const handlePopState = () => {
+      setActiveSection(readSectionFromUrl());
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
 
   return (
     <div className="min-h-screen bg-background text-foreground flex">
       {/* Persistent Left Sidebar Navigation */}
       <SidebarNav
         activeSection={activeSection}
-        onSelectSection={(section) => setActiveSection(section)}
+        onSelectSection={handleSelectSection}
         activeRepository={activeRepository}
         isOpenMobile={isMobileNavOpen}
         onCloseMobile={() => setIsMobileNavOpen(false)}
@@ -249,9 +291,12 @@ export function WorkspaceShell() {
             <ReasoningInterface
               key={activeRepository?.id || "none"}
               activeRepository={activeRepository}
-              onNavigateToRepositories={() => setActiveSection("repositories")}
+              onNavigateToRepositories={() => handleSelectSection("repositories")}
             />
           )}
+
+          {/* Section: Account Settings */}
+          {activeSection === "settings" && <AccountSettings />}
         </main>
 
         {/* Subtle, Truthful Platform Footer */}
