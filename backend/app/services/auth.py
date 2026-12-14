@@ -24,8 +24,10 @@ from ..database.repositories import (
     create_user,
     create_user_identity,
     get_refresh_token_by_hash,
+    get_refresh_token_by_id_for_update,
     get_user_by_email,
     get_user_by_id,
+    get_user_by_id_for_update,
     get_user_identity_by_provider,
     revoke_refresh_token,
     revoke_token_family,
@@ -99,6 +101,7 @@ async def register_user(
         email=user.email,
         settings=settings,
         session_family=session_family,
+        security_version=user.security_version,
     )
     expires_in = settings.jwt_access_token_expire_minutes * 60
 
@@ -157,6 +160,7 @@ async def authenticate_user(
         email=user.email,
         settings=settings,
         session_family=session_family,
+        security_version=user.security_version,
     )
     expires_in = settings.jwt_access_token_expire_minutes * 60
 
@@ -180,6 +184,24 @@ async def refresh_user_session(
     token_hash = hash_token(raw_refresh_token)
     stored_token = await get_refresh_token_by_hash(session, token_hash)
 
+    if stored_token is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid refresh token.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    # Canonical lock order: lock User row FIRST, then RefreshTokenSession row,
+    # matching password/account mutations to prevent AB-BA deadlocks.
+    user = await get_user_by_id_for_update(session, stored_token.user_id)
+    if user is None or not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="User account is inactive or not found.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    stored_token = await get_refresh_token_by_id_for_update(session, stored_token.id)
     if stored_token is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -218,14 +240,6 @@ async def refresh_user_session(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    user = await get_user_by_id(session, stored_token.user_id)
-    if user is None or not user.is_active:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="User account is inactive or not found.",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
     # Rotate token: revoke current token
     await revoke_refresh_token(session, stored_token.id)
 
@@ -251,6 +265,7 @@ async def refresh_user_session(
         email=user.email,
         settings=settings,
         session_family=stored_token.token_family,
+        security_version=user.security_version,
     )
     expires_in = settings.jwt_access_token_expire_minutes * 60
 
@@ -462,6 +477,7 @@ async def handle_google_oauth_callback(
         email=user.email,
         settings=cfg,
         session_family=session_family,
+        security_version=user.security_version,
     )
     expires_in = cfg.jwt_access_token_expire_minutes * 60
 
@@ -675,6 +691,7 @@ async def handle_github_oauth_callback(
         email=user.email,
         settings=cfg,
         session_family=session_family,
+        security_version=user.security_version,
     )
     expires_in = cfg.jwt_access_token_expire_minutes * 60
 

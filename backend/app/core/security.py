@@ -89,6 +89,7 @@ def create_oauth_state_token(
     expected_subject: str | None = None,
     purpose: str | None = None,
     target: str | None = None,
+    security_version: int | None = None,
 ) -> str:
     """Create a short-lived signed state token for OAuth authorization code flow with PKCE."""
     app_settings = settings or get_settings()
@@ -117,6 +118,8 @@ def create_oauth_state_token(
         payload["op"] = purpose
     if target is not None:
         payload["target"] = target
+    if security_version is not None:
+        payload["sv"] = security_version
     return jwt.encode(
         payload,
         app_settings.jwt_secret_key,
@@ -179,6 +182,7 @@ def create_access_token(
     settings: Settings | None = None,
     expires_delta: timedelta | None = None,
     session_family: UUID | None = None,
+    security_version: int | None = None,
 ) -> str:
     """Create a short-lived signed JWT access token, optionally bound to a session family."""
     app_settings = settings or get_settings()
@@ -198,6 +202,8 @@ def create_access_token(
     }
     if session_family is not None:
         payload["sid"] = str(session_family)
+    if security_version is not None:
+        payload["sv"] = security_version
 
     return jwt.encode(
         payload,
@@ -247,6 +253,11 @@ REAUTH_ALLOWED_PURPOSES = frozenset({"set_password", "link_identity", "unlink_id
 REAUTH_ALLOWED_ASSURANCES = frozenset(
     {"password_verified", "google_fresh_reauth", "github_session_reauth"}
 )
+REAUTH_OPERATION_ASSURANCE_POLICY: dict[str, frozenset[str]] = {
+    "set_password": frozenset({"password_verified", "google_fresh_reauth"}),
+    "link_identity": frozenset({"password_verified", "google_fresh_reauth"}),
+    "unlink_identity": frozenset({"password_verified", "google_fresh_reauth"}),
+}
 
 
 def create_reauth_handoff_token(
@@ -257,6 +268,7 @@ def create_reauth_handoff_token(
     target: str | None,
     assurance_level: str,
     security_version: int,
+    auth_verified_at: int | None = None,
     settings: Settings | None = None,
     expires_delta: timedelta | None = None,
 ) -> str:
@@ -283,6 +295,9 @@ def create_reauth_handoff_token(
         "target": target,
         "assurance": assurance_level,
         "sv": security_version,
+        "auth_verified_at": auth_verified_at
+        if auth_verified_at is not None
+        else int(now.timestamp()),
         "jti": str(uuid4()),
         "iat": int(now.timestamp()),
         "exp": int(expire.timestamp()),

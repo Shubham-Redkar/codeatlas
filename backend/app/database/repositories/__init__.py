@@ -21,6 +21,7 @@ from .file_dependency import (
 from .refresh_token import (
     create_refresh_token,
     get_refresh_token_by_hash,
+    get_refresh_token_by_id_for_update,
     revoke_all_user_sessions,
     revoke_other_user_sessions,
     revoke_refresh_token,
@@ -65,6 +66,7 @@ __all__ = [
     "get_file_dependents",
     "get_indexed_files",
     "get_refresh_token_by_hash",
+    "get_refresh_token_by_id_for_update",
     "get_repositories_for_user",
     "get_repository",
     "get_repository_code_chunks",

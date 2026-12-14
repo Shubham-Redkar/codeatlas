@@ -44,6 +44,21 @@ async def get_refresh_token_by_hash(
     return result.scalar_one_or_none()
 
 
+async def get_refresh_token_by_id_for_update(
+    session: AsyncSession,
+    token_id: UUID,
+) -> RefreshTokenSession | None:
+    """Look up a refresh token session by ID with a PostgreSQL FOR UPDATE row lock."""
+    stmt = (
+        select(RefreshTokenSession)
+        .where(RefreshTokenSession.id == token_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    result = await session.execute(stmt)
+    return result.scalar_one_or_none()
+
+
 async def revoke_refresh_token(
     session: AsyncSession,
     token_or_id: RefreshTokenSession | UUID,

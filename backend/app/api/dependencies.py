@@ -230,6 +230,28 @@ async def get_sensitive_session(
             detail="User account is inactive.",
         )
 
+    sv_claim = payload.get("sv")
+    if sv_claim is None or isinstance(sv_claim, bool):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session credentials require refresh before sensitive operations.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    try:
+        token_sv = int(sv_claim)
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Malformed authentication token.",
+            headers={"WWW-Authenticate": "Bearer"},
+        ) from exc
+    if token_sv != user.security_version:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session credentials have changed. Please refresh your session.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
     if not refresh_cookie:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
