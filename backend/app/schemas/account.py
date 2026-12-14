@@ -4,6 +4,43 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 SupportedProvider = Literal["google", "github"]
+ReauthPurpose = Literal["set_password", "link_identity", "unlink_identity"]
+ReauthAssuranceLevel = Literal["password_verified", "google_fresh_reauth"]
+
+
+class ReauthenticatePasswordRequest(BaseModel):
+    """Payload for password-based sensitive-operation reauthentication."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+
+    password: str = Field(
+        min_length=1,
+        max_length=128,
+        description="Current account password.",
+    )
+    purpose: ReauthPurpose = Field(
+        description="Target sensitive operation.",
+    )
+    target: SupportedProvider | None = Field(
+        default=None,
+        description="Target provider when purpose is link_identity or unlink_identity.",
+    )
+
+
+class ReauthenticateResponse(BaseModel):
+    """Short-lived, single-use reauthentication proof response."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+
+    reauth_token: str
+    expires_in: int
+    purpose: ReauthPurpose
+    target: SupportedProvider | None = None
+    assurance_level: ReauthAssuranceLevel
 
 
 class AccountProfileUpdateRequest(BaseModel):
