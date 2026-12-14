@@ -13,7 +13,6 @@ from httpx import Response as HttpxResponse
 from app.api.dependencies import get_db
 from app.core.config import Settings
 from app.core.security import (
-    consume_oauth_state,
     create_oauth_state_token,
     decode_oauth_state_token,
     generate_pkce_pair,
@@ -110,18 +109,6 @@ def test_oauth_state_token_round_trip():
     assert payload["code_verifier"] == verifier
     assert payload["nonce"] == nonce
     assert "jti" in payload
-
-
-def test_consume_oauth_state_replay_protection():
-    """consume_oauth_state marks a jti as consumed once and rejects replays."""
-    now = int(datetime.now(UTC).timestamp())
-    exp = now + 600
-    jti = f"test-jti-{now}"
-
-    # First consumption succeeds
-    assert consume_oauth_state(jti, exp) is True
-    # Replay attempt fails immediately
-    assert consume_oauth_state(jti, exp) is False
 
 
 # ---------------------------------------------------------------------------

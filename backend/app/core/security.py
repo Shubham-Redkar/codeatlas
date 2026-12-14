@@ -2,7 +2,6 @@ import base64
 import hashlib
 import re
 import secrets
-import threading
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
@@ -74,30 +73,6 @@ def generate_pkce_pair() -> tuple[str, str]:
     digest = hashlib.sha256(verifier.encode("ascii")).digest()
     challenge = base64.urlsafe_b64encode(digest).decode("ascii").rstrip("=")
     return verifier, challenge
-
-
-_CONSUMED_OAUTH_STATES: dict[str, int] = {}
-_CONSUMED_OAUTH_LOCK = threading.Lock()
-
-
-def consume_oauth_state(jti: str, expire_ts: int) -> bool:
-    """
-    Mark an OAuth flow state token as consumed.
-    Returns True if successfully consumed for the first time, False if replayed.
-    Cleans up expired tokens beyond their validity window.
-    """
-    now = int(datetime.now(UTC).timestamp())
-    with _CONSUMED_OAUTH_LOCK:
-        # Prune expired tokens
-        expired_keys = [k for k, exp in _CONSUMED_OAUTH_STATES.items() if exp < now]
-        for k in expired_keys:
-            del _CONSUMED_OAUTH_STATES[k]
-
-        if jti in _CONSUMED_OAUTH_STATES:
-            return False
-
-        _CONSUMED_OAUTH_STATES[jti] = expire_ts
-        return True
 
 
 def create_oauth_state_token(
