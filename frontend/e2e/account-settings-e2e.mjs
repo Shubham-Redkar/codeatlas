@@ -161,6 +161,17 @@ async function main() {
     browser = await chromium.launch({ headless: true });
 
     // ------------------------------------------------------------------
+    // Unauthenticated redirect guard for ?section=settings
+    // ------------------------------------------------------------------
+    const unauthContext = await browser.newContext();
+    const unauthPage = await unauthContext.newPage();
+    await unauthPage.goto(`${BASE_URL}/?section=settings`, {
+      waitUntil: "networkidle",
+    });
+    await unauthPage.waitForURL(`${BASE_URL}/login`, { timeout: 10000 });
+    await unauthContext.close();
+
+    // ------------------------------------------------------------------
     // Scenario H & I & J: Real Backend Registration, Settings Nav,
     // Profile Update, Password Change, Reauth + Linking Initiation
     // ------------------------------------------------------------------
@@ -226,7 +237,26 @@ async function main() {
       fullPage: true,
     });
 
-    // Scenario I: Password Change (invalid current password -> valid change -> sign in with new password)
+    // Scenario I: Password Change (keyboard a11y + invalid current password -> valid change)
+    await page.click('button:has-text("Change password")');
+    await page.waitForSelector("#password-dialog-title", { timeout: 5000 });
+    await page.screenshot({
+      path: path.join(SCREENSHOT_DIR, "account-settings-password-change-dialog.png"),
+    });
+    // Keyboard Escape closes dialog and restores focus to trigger button
+    await page.keyboard.press("Escape");
+    await page.waitForSelector("#password-dialog-title", {
+      state: "detached",
+      timeout: 5000,
+    });
+    const activeAfterEsc = await page.evaluate(
+      () => document.activeElement?.textContent?.trim() ?? "",
+    );
+    assert.ok(
+      activeAfterEsc.includes("Change password"),
+      `Focus should restore to trigger button after Escape, got: ${activeAfterEsc}`,
+    );
+
     await page.click('button:has-text("Change password")');
     await page.waitForSelector("#password-dialog-title", { timeout: 5000 });
     await page.fill("#current-password-input", "WrongPassword999!");
@@ -253,6 +283,9 @@ async function main() {
 
     await page.click('button:has-text("Connect Google")');
     await page.waitForSelector("#reauth-dialog-title", { timeout: 5000 });
+    await page.screenshot({
+      path: path.join(SCREENSHOT_DIR, "account-settings-reauth-dialog.png"),
+    });
     await page.fill("#reauth-password-input", updatedPassword);
     await page.click('button:has-text("Verify with password")');
     await page.waitForTimeout(1500);
@@ -301,14 +334,42 @@ async function main() {
     await mockPage.waitForSelector("h1:has-text('Account Settings')", {
       timeout: 10000,
     });
-    const overflowMobile = await mockPage.evaluate(
-      () => document.documentElement.scrollWidth > window.innerWidth,
-    );
-    assert.strictEqual(overflowMobile, false, "No mobile horizontal overflow");
+    // Responsive viewport sweep across all 8 target viewports (Light & Dark)
+    const viewports = [
+      { width: 1920, height: 1080 },
+      { width: 1440, height: 900 },
+      { width: 1366, height: 768 },
+      { width: 1280, height: 720 },
+      { width: 1024, height: 768 },
+      { width: 768, height: 1024 },
+      { width: 390, height: 844 },
+      { width: 375, height: 667 },
+    ];
+    for (const vp of viewports) {
+      await mockPage.setViewportSize(vp);
+      await mockPage.waitForTimeout(100);
+      const hasOverflow = await mockPage.evaluate(
+        () => document.documentElement.scrollWidth > window.innerWidth,
+      );
+      assert.strictEqual(
+        hasOverflow,
+        false,
+        `Horizontal overflow detected at ${vp.width}x${vp.height}`,
+      );
+    }
+    await mockPage.setViewportSize({ width: 390, height: 844 });
     await mockPage.screenshot({
       path: path.join(SCREENSHOT_DIR, "account-settings-mobile-light.png"),
       fullPage: true,
     });
+    await mockPage.click('button:has-text("Dark")');
+    await mockPage.waitForTimeout(150);
+    await mockPage.screenshot({
+      path: path.join(SCREENSHOT_DIR, "account-settings-mobile-dark.png"),
+      fullPage: true,
+    });
+    await mockPage.click('button:has-text("Light")');
+    await mockPage.waitForTimeout(100);
 
     // GitHub-only restriction state
     await mockPage.route("**/api/v1/account/identities", async (route) => {
@@ -338,6 +399,10 @@ async function main() {
       .locator('button:has-text("Set password")')
       .isDisabled();
     assert.strictEqual(setPwDisabled, true, "GitHub-only Set password disabled");
+    await mockPage.screenshot({
+      path: path.join(SCREENSHOT_DIR, "account-settings-github-only-restricted.png"),
+      fullPage: true,
+    });
 
     // Google-only OAuth reauth handoff resume -> Set Password Dialog opens
     await mockPage.unroute("**/api/v1/account/identities");
@@ -382,6 +447,43 @@ async function main() {
     await mockPage.waitForSelector("h2:has-text('Set account password')", {
       timeout: 10000,
     });
+
+    // ------------------------------------------------------------------
+    // Scenario L: Real-Backend Identity Unlinking (Password + Google -> Password-only)
+    // ------------------------------------------------------------------
+    const userIdInDb = runSql(
+      `SELECT id FROM users WHERE email = '${uniqueEmail}';`,
+    );
+    assert.ok(userIdInDb, "Real user ID must exist in codeatlas_test");
+    runSql(
+      `INSERT INTO user_identities (id, user_id, provider, provider_user_id, provider_email, is_email_verified, created_at) VALUES (gen_random_uuid(), '${userIdInDb}', 'google', 'e2e-real-google-sub', '${uniqueEmail}', true, now());`,
+    );
+
+    await page.goto(`${BASE_URL}/?section=settings`, { waitUntil: "networkidle" });
+    page.on("response", async (res) => {
+      if (res.url().includes("/identities/google") && res.request().method() === "DELETE") {
+        console.log("[E2E DELETE /identities/google]", res.status(), await res.text());
+      }
+    });
+    await page.waitForSelector('button:has-text("Disconnect")', { timeout: 10000 });
+    await page.click('button:has-text("Disconnect")');
+    await page.waitForSelector("#disconnect-dialog-title", { timeout: 5000 });
+    await page.click('button:has-text("Continue to verification")');
+    await page.waitForSelector("#reauth-dialog-title", { timeout: 5000 });
+    await page.fill("#reauth-password-input", updatedPassword);
+    await page.click('button:has-text("Verify with password")');
+    await page.waitForSelector(
+      "text=Google identity disconnected from your account.",
+      { timeout: 10000 },
+    );
+    const remainingGoogleCount = runSql(
+      `SELECT count(*) FROM user_identities WHERE user_id = '${userIdInDb}' AND provider = 'google';`,
+    );
+    assert.strictEqual(
+      remainingGoogleCount,
+      "0",
+      "Real Google identity row must be deleted in codeatlas_test",
+    );
 
     await context.close();
     await mockContext.close();
