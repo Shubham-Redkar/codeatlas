@@ -301,6 +301,7 @@ async def test_same_user_callback_replay_and_password_change_race() -> None:
                 assert sum("reason=replayed_state" in loc for loc in locs) == 1
 
                 # 2. Linking callback racing with password change
+                client.cookies.clear()
                 s2 = await client.post(
                     "/api/v1/account/identities/github/link",
                     headers={
