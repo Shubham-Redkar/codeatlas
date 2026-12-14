@@ -1,11 +1,12 @@
 import json
 from datetime import UTC, datetime, timedelta
-from typing import Any, cast
+from typing import Any, Literal, cast
 from urllib.parse import urlencode
 from uuid import UUID
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..api.dependencies import SensitiveSessionContext
@@ -30,6 +31,9 @@ from ..database.models import RefreshTokenSession, User
 from ..database.repositories import (
     consume_security_token,
     create_refresh_token,
+    create_user_identity,
+    get_refresh_token_by_hash,
+    get_refresh_token_by_id_for_update,
     get_user_by_id,
     get_user_by_id_for_update,
     get_user_identities_by_user_id,
@@ -657,3 +661,211 @@ async def change_existing_password(
     )
     await session.commit()
     return token_response, new_raw_refresh
+
+
+class IdentityLinkCallbackError(Exception):
+    """Safe error carrying a non-sensitive callback reason code for linking failures."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+async def start_identity_linking(
+    *,
+    session: AsyncSession,
+    ctx: SensitiveSessionContext,
+    provider: SupportedProvider,
+    reauth_token: str | None,
+) -> tuple[str, str, int]:
+    """
+    Validate linking eligibility, atomically consume the operation-bound reauth proof,
+    and build a session-bound OAuth linking state & authorization URL.
+    Returns (authorization_url, signed_state_token, max_age_seconds).
+    """
+    if not reauth_token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Reauthentication proof header (X-Reauth-Token) is required.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    settings = get_settings()
+    if provider == "google" and not settings.google_client_id:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Google OAuth is not configured on the server.",
+        )
+    if provider == "github" and not settings.github_client_id:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="GitHub OAuth is not configured on the server.",
+        )
+
+    locked_user, _locked_refresh = await _recheck_locked_user_and_session(session, ctx)
+
+    existing_identities = await get_user_identities_by_user_id(session, locked_user.id)
+    if any(ident.provider == provider for ident in existing_identities):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"{provider.title()} identity is already linked to this account.",
+        )
+
+    proof_payload = await validate_and_consume_reauth_proof(
+        session,
+        reauth_token,
+        expected_user=locked_user,
+        expected_session_family=ctx.session_family,
+        expected_purpose="link_identity",
+        expected_target=provider,
+        required_assurances=REAUTH_OPERATION_ASSURANCE_POLICY["link_identity"],
+    )
+    await session.commit()
+
+    now_ts = int(datetime.now(UTC).timestamp())
+    auth_deadline = int(proof_payload["exp"])
+    ttl_seconds = max(1, min(300, auth_deadline - now_ts))
+
+    code_verifier, code_challenge = generate_pkce_pair()
+    state = generate_secure_random_token(32)
+    nonce = generate_secure_random_token(32)
+
+    state_token = create_oauth_state_token(
+        state=state,
+        code_verifier=code_verifier,
+        nonce=nonce,
+        settings=settings,
+        intent="link_identity",
+        user_id=locked_user.id,
+        session_family=ctx.session_family,
+        provider=provider,
+        purpose="link_identity",
+        target=provider,
+        security_version=locked_user.security_version,
+        assurance=str(proof_payload["assurance"]),
+        auth_deadline=auth_deadline,
+        expires_delta=timedelta(seconds=ttl_seconds),
+    )
+
+    if provider == "google":
+        google_params: dict[str, str] = {
+            "client_id": str(settings.google_client_id),
+            "redirect_uri": settings.google_redirect_uri,
+            "response_type": "code",
+            "scope": "openid email profile",
+            "state": state,
+            "code_challenge": code_challenge,
+            "code_challenge_method": "S256",
+            "nonce": nonce,
+            "prompt": "select_account",
+        }
+        auth_url = f"https://accounts.google.com/o/oauth2/v2/auth?{urlencode(google_params)}"
+    else:
+        github_params: dict[str, str] = {
+            "client_id": str(settings.github_client_id),
+            "redirect_uri": settings.github_redirect_uri,
+            "scope": "read:user user:email",
+            "state": state,
+            "code_challenge": code_challenge,
+            "code_challenge_method": "S256",
+        }
+        auth_url = f"https://github.com/login/oauth/authorize?{urlencode(github_params)}"
+
+    return auth_url, state_token, ttl_seconds
+
+
+async def complete_oauth_identity_linking(
+    *,
+    session: AsyncSession,
+    user_id: UUID,
+    session_family: UUID,
+    raw_refresh_cookie: str,
+    expected_sv: int,
+    auth_deadline: int,
+    provider: SupportedProvider,
+    provider_user_id: str,
+    provider_email: str | None,
+    is_email_verified: bool,
+    user_agent: str | None = None,
+    ip_address: str | None = None,
+) -> tuple[Literal["success", "already_linked"], str | None]:
+    """
+    Transactionally associate a verified external OAuth identity with an authenticated user.
+    Enforces canonical lock ordering (users -> refresh_tokens -> user_identities),
+    increments security_version, revokes other session families, and rotates current refresh token.
+    """
+    locked_user = await get_user_by_id_for_update(session, user_id)
+    if locked_user is None or not locked_user.is_active:
+        raise IdentityLinkCallbackError("session_or_identity_invalid")
+
+    token_row = await get_refresh_token_by_hash(session, hash_token(raw_refresh_cookie))
+    if token_row is None:
+        raise IdentityLinkCallbackError("session_or_identity_invalid")
+
+    locked_refresh = await get_refresh_token_by_id_for_update(session, token_row.id)
+    if locked_refresh is None or locked_refresh.is_revoked:
+        raise IdentityLinkCallbackError("session_or_identity_invalid")
+
+    now = datetime.now(UTC)
+    expires_at = locked_refresh.expires_at
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=UTC)
+    if (
+        expires_at <= now
+        or locked_refresh.user_id != locked_user.id
+        or locked_refresh.token_family != session_family
+    ):
+        raise IdentityLinkCallbackError("session_or_identity_invalid")
+
+    if locked_user.security_version != expected_sv:
+        raise IdentityLinkCallbackError("security_version_changed")
+
+    if int(now.timestamp()) > auth_deadline:
+        raise IdentityLinkCallbackError("expired_linking_transaction")
+
+    existing_by_sub = await get_user_identity_by_provider(session, provider, provider_user_id)
+    if existing_by_sub is not None:
+        if existing_by_sub.user_id == locked_user.id:
+            return "already_linked", None
+        raise IdentityLinkCallbackError("identity_already_in_use")
+
+    user_identities = await get_user_identities_by_user_id(session, locked_user.id)
+    if any(ident.provider == provider for ident in user_identities):
+        raise IdentityLinkCallbackError("provider_already_linked")
+
+    try:
+        await create_user_identity(
+            session,
+            user_id=locked_user.id,
+            provider=provider,
+            provider_user_id=provider_user_id,
+            provider_email=provider_email,
+            is_email_verified=is_email_verified,
+        )
+    except IntegrityError as exc:
+        await session.rollback()
+        raise IdentityLinkCallbackError("identity_conflict") from exc
+
+    settings = get_settings()
+    locked_user.security_version += 1
+
+    await revoke_other_user_sessions(
+        session,
+        locked_user.id,
+        keep_token_family=session_family,
+    )
+    await revoke_refresh_token(session, locked_refresh.id)
+
+    new_raw_refresh = generate_secure_random_token()
+    await create_refresh_token(
+        session=session,
+        user_id=locked_user.id,
+        token_hash=hash_token(new_raw_refresh),
+        expires_at=now + timedelta(days=settings.jwt_refresh_token_expire_days),
+        token_family=session_family,
+        user_agent=user_agent,
+        ip_address=ip_address,
+        auth_method=locked_refresh.auth_method,
+    )
+    await session.commit()
+    return "success", new_raw_refresh

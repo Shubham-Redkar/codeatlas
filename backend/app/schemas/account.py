@@ -73,6 +73,16 @@ class OAuthReauthStartResponse(BaseModel):
     authorization_url: str
 
 
+class IdentityLinkStartResponse(BaseModel):
+    """Response containing the provider authorization URL for explicit identity linking."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+
+    authorization_url: str
+
+
 class AccountProfileUpdateRequest(BaseModel):
     """Payload for updating non-sensitive account profile fields."""
 

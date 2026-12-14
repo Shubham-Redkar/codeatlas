@@ -21,6 +21,7 @@ from ...schemas.account import (
     AccountIdentitiesResponse,
     AccountProfileUpdateRequest,
     ChangePasswordRequest,
+    IdentityLinkStartResponse,
     OAuthReauthStartRequest,
     OAuthReauthStartResponse,
     ReauthenticatePasswordRequest,
@@ -35,13 +36,14 @@ from ...services.account import (
     get_connected_identities,
     reauthenticate_with_password,
     set_initial_password,
+    start_identity_linking,
     start_oauth_reauthentication,
     update_account_profile,
     verify_active_reauth_session_and_identity,
 )
 from ...services.auth import validate_google_id_token
 from ..dependencies import CurrentUserDep, SensitiveSessionDep, SessionDep
-from .auth import _set_refresh_cookie
+from .auth import OAUTH_STATE_COOKIE, _set_refresh_cookie
 
 logger = logging.getLogger(__name__)
 
@@ -537,3 +539,37 @@ async def change_password_route(
     _clear_password_failures(ctx.user.id, client_ip)
     _set_refresh_cookie(response, new_raw_refresh)
     return token_response
+
+
+@router.post(
+    "/identities/{provider}/link",
+    response_model=IdentityLinkStartResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def link_identity_start(
+    provider: SupportedProvider,
+    response: Response,
+    session: SessionDep,
+    ctx: SensitiveSessionDep,
+    x_reauth_token: Annotated[str | None, Header(alias="X-Reauth-Token")] = None,
+) -> IdentityLinkStartResponse:
+    """Initiate explicit OAuth identity linking for an authenticated account."""
+    settings = get_settings()
+    auth_url, state_token, max_age_seconds = await start_identity_linking(
+        session=session,
+        ctx=ctx,
+        provider=provider,
+        reauth_token=x_reauth_token,
+    )
+    response.headers["Cache-Control"] = "no-store"
+    response.set_cookie(
+        key=OAUTH_STATE_COOKIE,
+        value=state_token,
+        max_age=max_age_seconds,
+        expires=max_age_seconds,
+        path=COOKIE_PATH,
+        httponly=True,
+        samesite="lax",
+        secure=_is_secure_cookie(settings),
+    )
+    return IdentityLinkStartResponse(authorization_url=auth_url)

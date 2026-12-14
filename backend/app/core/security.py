@@ -90,11 +90,14 @@ def create_oauth_state_token(
     purpose: str | None = None,
     target: str | None = None,
     security_version: int | None = None,
+    assurance: str | None = None,
+    auth_deadline: int | None = None,
+    expires_delta: timedelta | None = None,
 ) -> str:
     """Create a short-lived signed state token for OAuth authorization code flow with PKCE."""
     app_settings = settings or get_settings()
     now = datetime.now(UTC)
-    expire = now + timedelta(minutes=10)
+    expire = now + (expires_delta if expires_delta is not None else timedelta(minutes=10))
     payload: dict[str, Any] = {
         "jti": str(uuid4()),
         "state": state,
@@ -120,6 +123,10 @@ def create_oauth_state_token(
         payload["target"] = target
     if security_version is not None:
         payload["sv"] = security_version
+    if assurance is not None:
+        payload["assurance"] = assurance
+    if auth_deadline is not None:
+        payload["auth_deadline"] = auth_deadline
     return jwt.encode(
         payload,
         app_settings.jwt_secret_key,
@@ -132,6 +139,7 @@ def decode_oauth_state_token(
     settings: Settings | None = None,
     *,
     expected_intent: str | None = None,
+    allowed_intents: frozenset[str] | None = None,
 ) -> dict[str, Any]:
     """Decode and validate a temporary OAuth state token."""
     app_settings = settings or get_settings()
@@ -148,7 +156,13 @@ def decode_oauth_state_token(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Invalid OAuth state type.",
             )
-        if expected_intent is not None and payload.get("intent", "login") != expected_intent:
+        flow_intent = str(payload.get("intent", "login"))
+        if expected_intent is not None and flow_intent != expected_intent:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid OAuth flow intent.",
+            )
+        if allowed_intents is not None and flow_intent not in allowed_intents:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Invalid OAuth flow intent.",
