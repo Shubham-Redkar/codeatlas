@@ -48,6 +48,10 @@ async def get_user_identities_by_user_id(
     session: AsyncSession,
     user_id: UUID,
 ) -> list[UserIdentity]:
-    """Retrieve all linked external identities for an internal user account."""
-    result = await session.execute(select(UserIdentity).where(UserIdentity.user_id == user_id))
+    """Retrieve all linked external identities for a user in deterministic order."""
+    result = await session.execute(
+        select(UserIdentity)
+        .where(UserIdentity.user_id == user_id)
+        .order_by(UserIdentity.provider.asc(), UserIdentity.created_at.asc())
+    )
     return list(result.scalars().all())

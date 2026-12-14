@@ -88,3 +88,8 @@ class User(Base):
     repositories: Mapped[list["Repository"]] = relationship(
         back_populates="user",
     )
+
+    @property
+    def has_password(self) -> bool:
+        """Return True if the user has a local Argon2id password configured."""
+        return self.hashed_password is not None

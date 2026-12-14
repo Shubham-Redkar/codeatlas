@@ -43,3 +43,15 @@ async def get_user_by_email(
     clean_email = email.strip().lower()
     result = await session.execute(select(User).where(User.email == clean_email))
     return result.scalar_one_or_none()
+
+
+async def update_user_display_name(
+    session: AsyncSession,
+    user: User,
+    display_name: str,
+) -> User:
+    """Update and persist a user's display name."""
+    user.display_name = display_name.strip()
+    await session.flush()
+    await session.refresh(user)
+    return user

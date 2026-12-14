@@ -38,7 +38,7 @@ from .symbol_relationship import (
     get_repository_symbol_relationships,
     replace_symbol_relationships,
 )
-from .user import create_user, get_user_by_email, get_user_by_id
+from .user import create_user, get_user_by_email, get_user_by_id, update_user_display_name
 from .user_identity import (
     create_user_identity,
     get_user_identities_by_user_id,
@@ -86,4 +86,5 @@ __all__ = [
     "search_similar_code_chunks",
     "update_code_chunk_embeddings",
     "update_repository_file",
+    "update_user_display_name",
 ]
