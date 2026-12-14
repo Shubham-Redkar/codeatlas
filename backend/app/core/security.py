@@ -149,8 +149,9 @@ def create_access_token(
     email: str,
     settings: Settings | None = None,
     expires_delta: timedelta | None = None,
+    session_family: UUID | None = None,
 ) -> str:
-    """Create a short-lived signed JWT access token."""
+    """Create a short-lived signed JWT access token, optionally bound to a session family."""
     app_settings = settings or get_settings()
     now = datetime.now(UTC)
     if expires_delta:
@@ -158,7 +159,7 @@ def create_access_token(
     else:
         expire = now + timedelta(minutes=app_settings.jwt_access_token_expire_minutes)
 
-    payload = {
+    payload: dict[str, str | int] = {
         "sub": str(user_id),
         "email": email,
         "iat": int(now.timestamp()),
@@ -166,6 +167,8 @@ def create_access_token(
         "iss": "codeatlas",
         "type": "access",
     }
+    if session_family is not None:
+        payload["sid"] = str(session_family)
 
     return jwt.encode(
         payload,

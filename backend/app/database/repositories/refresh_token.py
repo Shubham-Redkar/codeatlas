@@ -15,6 +15,7 @@ async def create_refresh_token(
     token_family: UUID | None = None,
     user_agent: str | None = None,
     ip_address: str | None = None,
+    auth_method: str | None = None,
 ) -> RefreshTokenSession:
     """Create a new refresh token session record."""
     refresh_session = RefreshTokenSession(
@@ -25,6 +26,7 @@ async def create_refresh_token(
         is_revoked=False,
         user_agent=user_agent[:500] if user_agent else None,
         ip_address=ip_address[:45] if ip_address else None,
+        auth_method=auth_method[:32] if auth_method else None,
     )
     session.add(refresh_session)
     await session.flush()
@@ -79,6 +81,23 @@ async def revoke_all_user_sessions(
     await session.execute(
         update(RefreshTokenSession)
         .where(RefreshTokenSession.user_id == user_id)
+        .values(is_revoked=True)
+    )
+    await session.flush()
+
+
+async def revoke_other_user_sessions(
+    session: AsyncSession,
+    user_id: UUID,
+    keep_token_family: UUID,
+) -> None:
+    """Revoke all refresh sessions for a user except the specified token family."""
+    await session.execute(
+        update(RefreshTokenSession)
+        .where(
+            RefreshTokenSession.user_id == user_id,
+            RefreshTokenSession.token_family != keep_token_family,
+        )
         .values(is_revoked=True)
     )
     await session.flush()

@@ -1,14 +1,16 @@
 import logging
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Annotated
 from uuid import UUID
 
 import httpx
-from fastapi import Depends, HTTPException, status
+from fastapi import Cookie, Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..core.security import decode_access_token
-from ..database.models import User
+from ..core.security import decode_access_token, hash_token
+from ..database.models import RefreshTokenSession, User
 from ..database.session import get_db
 
 logger = logging.getLogger(__name__)
@@ -158,3 +160,119 @@ async def get_optional_current_user(
 
 CurrentUserDep = Annotated[User, Depends(get_current_user)]
 OptionalUserDep = Annotated[User | None, Depends(get_optional_current_user)]
+
+
+@dataclass(frozen=True, slots=True)
+class SensitiveSessionContext:
+    """Verified user + session-bound access token + active refresh session."""
+
+    user: User
+    session_family: UUID
+    refresh_session: RefreshTokenSession
+
+
+async def get_sensitive_session(
+    session: SessionDep,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_auth_scheme)],
+    refresh_cookie: Annotated[str | None, Cookie(alias="codeatlas_refresh_token")] = None,
+) -> SensitiveSessionContext:
+    """
+    Verify that the caller holds a session-bound access token AND the matching
+    active, unrevoked, unexpired refresh-token session cookie.
+    Rejects legacy access tokens lacking the `sid` session-family claim.
+    """
+    from ..database.repositories.refresh_token import get_refresh_token_by_hash
+    from ..database.repositories.user import get_user_by_id
+
+    if credentials is None or not credentials.credentials:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    payload = decode_access_token(credentials.credentials)
+    user_id_str = payload.get("sub")
+    sid_str = payload.get("sid")
+    if not user_id_str:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid authentication token.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    if not sid_str:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session-bound authentication required. Please refresh your session.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    try:
+        user_id = UUID(str(user_id_str))
+        session_family = UUID(str(sid_str))
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Malformed authentication token.",
+            headers={"WWW-Authenticate": "Bearer"},
+        ) from exc
+
+    user = await get_user_by_id(session, user_id)
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="User not found.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="User account is inactive.",
+        )
+
+    if not refresh_cookie:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Active refresh session cookie required for sensitive operations.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    stored_session = await get_refresh_token_by_hash(session, hash_token(refresh_cookie))
+    if stored_session is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid refresh session.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    if stored_session.is_revoked:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Refresh session has been revoked.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    expires_at = stored_session.expires_at
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=UTC)
+    if expires_at <= datetime.now(UTC):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Refresh session has expired.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    if stored_session.user_id != user.id or stored_session.token_family != session_family:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session binding mismatch.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    return SensitiveSessionContext(
+        user=user,
+        session_family=session_family,
+        refresh_session=stored_session,
+    )
+
+
+SensitiveSessionDep = Annotated[SensitiveSessionContext, Depends(get_sensitive_session)]

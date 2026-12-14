@@ -22,6 +22,7 @@ from .refresh_token import (
     create_refresh_token,
     get_refresh_token_by_hash,
     revoke_all_user_sessions,
+    revoke_other_user_sessions,
     revoke_refresh_token,
     revoke_token_family,
 )
@@ -38,7 +39,13 @@ from .symbol_relationship import (
     get_repository_symbol_relationships,
     replace_symbol_relationships,
 )
-from .user import create_user, get_user_by_email, get_user_by_id, update_user_display_name
+from .user import (
+    create_user,
+    get_user_by_email,
+    get_user_by_id,
+    get_user_by_id_for_update,
+    update_user_display_name,
+)
 from .user_identity import (
     create_user_identity,
     get_user_identities_by_user_id,
@@ -72,6 +79,7 @@ __all__ = [
     "get_unembedded_code_chunks_page",
     "get_user_by_email",
     "get_user_by_id",
+    "get_user_by_id_for_update",
     "get_user_identities_by_user_id",
     "get_user_identity_by_provider",
     "purge_expired_security_tokens",
@@ -81,6 +89,7 @@ __all__ = [
     "replace_symbols",
     "reset_repository_embeddings",
     "revoke_all_user_sessions",
+    "revoke_other_user_sessions",
     "revoke_refresh_token",
     "revoke_token_family",
     "search_similar_code_chunks",

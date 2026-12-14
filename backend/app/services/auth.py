@@ -1,6 +1,7 @@
 import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from uuid import uuid4
 
 import httpx
 import jwt
@@ -78,22 +79,26 @@ async def register_user(
     raw_refresh_token = generate_secure_random_token()
     token_hash = hash_token(raw_refresh_token)
     expires_at = datetime.now(UTC) + timedelta(days=settings.jwt_refresh_token_expire_days)
+    session_family = uuid4()
 
     await create_refresh_token(
         session=session,
         user_id=user.id,
         token_hash=token_hash,
         expires_at=expires_at,
+        token_family=session_family,
         user_agent=user_agent,
         ip_address=ip_address,
+        auth_method="password",
     )
     await session.commit()
 
-    # Generate short-lived JWT access token
+    # Generate short-lived session-bound JWT access token
     access_token = create_access_token(
         user_id=user.id,
         email=user.email,
         settings=settings,
+        session_family=session_family,
     )
     expires_in = settings.jwt_access_token_expire_minutes * 60
 
@@ -133,14 +138,17 @@ async def authenticate_user(
     raw_refresh_token = generate_secure_random_token()
     token_hash = hash_token(raw_refresh_token)
     expires_at = datetime.now(UTC) + timedelta(days=settings.jwt_refresh_token_expire_days)
+    session_family = uuid4()
 
     await create_refresh_token(
         session=session,
         user_id=user.id,
         token_hash=token_hash,
         expires_at=expires_at,
+        token_family=session_family,
         user_agent=user_agent,
         ip_address=ip_address,
+        auth_method="password",
     )
     await session.commit()
 
@@ -148,6 +156,7 @@ async def authenticate_user(
         user_id=user.id,
         email=user.email,
         settings=settings,
+        session_family=session_family,
     )
     expires_in = settings.jwt_access_token_expire_minutes * 60
 
@@ -233,6 +242,7 @@ async def refresh_user_session(
         token_family=stored_token.token_family,
         user_agent=user_agent,
         ip_address=ip_address,
+        auth_method=stored_token.auth_method,
     )
     await session.commit()
 
@@ -240,6 +250,7 @@ async def refresh_user_session(
         user_id=user.id,
         email=user.email,
         settings=settings,
+        session_family=stored_token.token_family,
     )
     expires_in = settings.jwt_access_token_expire_minutes * 60
 
@@ -431,22 +442,26 @@ async def handle_google_oauth_callback(
     raw_refresh_token = generate_secure_random_token()
     token_hash = hash_token(raw_refresh_token)
     expires_at = datetime.now(UTC) + timedelta(days=cfg.jwt_refresh_token_expire_days)
+    session_family = uuid4()
 
     await create_refresh_token(
         session=session,
         user_id=user.id,
         token_hash=token_hash,
         expires_at=expires_at,
+        token_family=session_family,
         user_agent=user_agent,
         ip_address=ip_address,
+        auth_method="google",
     )
     await session.commit()
 
-    # Issue access token
+    # Issue session-bound access token
     access_token = create_access_token(
         user_id=user.id,
         email=user.email,
         settings=cfg,
+        session_family=session_family,
     )
     expires_in = cfg.jwt_access_token_expire_minutes * 60
 
@@ -640,22 +655,26 @@ async def handle_github_oauth_callback(
     raw_refresh_token = generate_secure_random_token()
     token_hash = hash_token(raw_refresh_token)
     expires_at = datetime.now(UTC) + timedelta(days=cfg.jwt_refresh_token_expire_days)
+    session_family = uuid4()
 
     await create_refresh_token(
         session=session,
         user_id=user.id,
         token_hash=token_hash,
         expires_at=expires_at,
+        token_family=session_family,
         user_agent=user_agent,
         ip_address=ip_address,
+        auth_method="github",
     )
     await session.commit()
 
-    # Issue access token
+    # Issue session-bound access token
     access_token = create_access_token(
         user_id=user.id,
         email=user.email,
         settings=cfg,
+        session_family=session_family,
     )
     expires_in = cfg.jwt_access_token_expire_minutes * 60
 

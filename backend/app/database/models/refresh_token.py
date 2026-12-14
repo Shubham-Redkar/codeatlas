@@ -80,6 +80,11 @@ class RefreshTokenSession(Base):
         nullable=True,
     )
 
+    auth_method: Mapped[str | None] = mapped_column(
+        String(32),
+        nullable=True,
+    )
+
     user: Mapped["User"] = relationship(
         back_populates="refresh_tokens",
     )
