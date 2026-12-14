@@ -2,7 +2,7 @@ import json
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, cast
 from urllib.parse import urlencode
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
@@ -37,7 +37,9 @@ from ..database.repositories import (
     get_user_by_id,
     get_user_by_id_for_update,
     get_user_identities_by_user_id,
+    get_user_identities_by_user_id_for_update,
     get_user_identity_by_provider,
+    revoke_all_user_sessions,
     revoke_other_user_sessions,
     revoke_refresh_token,
     update_user_display_name,
@@ -261,6 +263,15 @@ async def start_oauth_reauthentication(
             ),
         )
 
+    if request.purpose == "unlink_identity" and request.target == provider:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                "Cannot use the identity being removed to authorize its own unlinking. "
+                "Please reauthenticate using a remaining authentication method."
+            ),
+        )
+
     identities = await get_user_identities_by_user_id(session, ctx.user.id)
     matched = next((ident for ident in identities if ident.provider == provider), None)
     if matched is None:
@@ -428,6 +439,12 @@ async def exchange_oauth_reauth_handoff(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Insufficient authentication assurance for this operation.",
+        )
+
+    if purpose == "unlink_identity" and target == "google" and assurance == "google_fresh_reauth":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Cannot use Google reauthentication to remove the Google identity.",
         )
 
     auth_verified_at = int(payload.get("auth_verified_at") or 0)
@@ -869,3 +886,127 @@ async def complete_oauth_identity_linking(
     )
     await session.commit()
     return "success", new_raw_refresh
+
+
+async def unlink_user_identity(
+    *,
+    session: AsyncSession,
+    ctx: SensitiveSessionContext,
+    provider: SupportedProvider,
+    reauth_token: str | None,
+    user_agent: str | None = None,
+    ip_address: str | None = None,
+) -> tuple[TokenResponse, str]:
+    """
+    Atomically unlink an external OAuth identity from the authenticated user's account.
+    Enforces remaining-method assurance, transactional last-login-method protection,
+    canonical lock ordering (users -> refresh_tokens -> user_identities),
+    security_version increment, other-session revocation, and safe initiating-session handling.
+    """
+    if not reauth_token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Reauthentication proof header (X-Reauth-Token) is required.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    locked_user, locked_refresh = await _recheck_locked_user_and_session(session, ctx)
+    identities = await get_user_identities_by_user_id_for_update(session, locked_user.id)
+
+    target_identity = next((i for i in identities if i.provider == provider), None)
+    if target_identity is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"{provider.title()} identity is not connected to this account.",
+        )
+
+    supported_identities = [i for i in identities if i.provider in SUPPORTED_PROVIDERS]
+    remaining_methods = (
+        (1 if locked_user.hashed_password is not None else 0) + len(supported_identities) - 1
+    )
+    if remaining_methods <= 0:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cannot unlink the last configured authentication method.",
+        )
+
+    required_assurances = (
+        frozenset({"password_verified"})
+        if provider == "google"
+        else frozenset({"password_verified", "google_fresh_reauth"})
+    )
+
+    proof_payload = await validate_and_consume_reauth_proof(
+        session,
+        reauth_token,
+        expected_user=locked_user,
+        expected_session_family=ctx.session_family,
+        expected_purpose="unlink_identity",
+        expected_target=provider,
+        required_assurances=required_assurances,
+    )
+
+    assurance = str(proof_payload["assurance"])
+    if assurance == "google_fresh_reauth" and not any(
+        i.provider == "google" and i.provider != provider for i in supported_identities
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="A remaining Google identity is required to authorize this operation.",
+        )
+
+    await session.delete(target_identity)
+    await session.flush()
+
+    locked_user.security_version += 1
+
+    settings = get_settings()
+    now = datetime.now(UTC)
+
+    # Case A: initiating session used a remaining method -> preserve family & rotate
+    if locked_refresh.auth_method is not None and locked_refresh.auth_method != provider:
+        session_family = locked_refresh.token_family
+        new_auth_method = locked_refresh.auth_method
+        await revoke_other_user_sessions(
+            session,
+            locked_user.id,
+            keep_token_family=session_family,
+        )
+        await revoke_refresh_token(session, locked_refresh.id)
+    else:
+        # Case B (session used removed provider) or Case C (legacy auth_method=NULL):
+        # Revoke all existing session families and establish a new session authenticated
+        # via the verified remaining method without fabricating historical metadata.
+        session_family = uuid4()
+        new_auth_method = "password" if assurance == "password_verified" else "google"
+        await revoke_all_user_sessions(session, locked_user.id)
+
+    new_raw_refresh = generate_secure_random_token()
+    await create_refresh_token(
+        session=session,
+        user_id=locked_user.id,
+        token_hash=hash_token(new_raw_refresh),
+        expires_at=now + timedelta(days=settings.jwt_refresh_token_expire_days),
+        token_family=session_family,
+        user_agent=user_agent,
+        ip_address=ip_address,
+        auth_method=new_auth_method,
+    )
+
+    access_token = create_access_token(
+        user_id=locked_user.id,
+        email=locked_user.email,
+        settings=settings,
+        session_family=session_family,
+        security_version=locked_user.security_version,
+    )
+    await session.commit()
+
+    return (
+        TokenResponse(
+            access_token=access_token,
+            expires_in=settings.jwt_access_token_expire_minutes * 60,
+            user=UserResponse.model_validate(locked_user),
+        ),
+        new_raw_refresh,
+    )

@@ -38,6 +38,7 @@ from ...services.account import (
     set_initial_password,
     start_identity_linking,
     start_oauth_reauthentication,
+    unlink_user_identity,
     update_account_profile,
     verify_active_reauth_session_and_identity,
 )
@@ -307,6 +308,9 @@ async def oauth_reauth_callback(
     if provider == "github":
         return _fail("unsupported_assurance")
 
+    if op == "unlink_identity" and target == provider:
+        return _fail("unsupported_assurance")
+
     try:
         consumed = await consume_security_token(
             session,
@@ -573,3 +577,30 @@ async def link_identity_start(
         secure=_is_secure_cookie(settings),
     )
     return IdentityLinkStartResponse(authorization_url=auth_url)
+
+
+@router.delete(
+    "/identities/{provider}",
+    response_model=TokenResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def unlink_identity_route(
+    provider: SupportedProvider,
+    request: Request,
+    response: Response,
+    session: SessionDep,
+    ctx: SensitiveSessionDep,
+    x_reauth_token: Annotated[str | None, Header(alias="X-Reauth-Token")] = None,
+) -> TokenResponse:
+    """Atomically unlink an external OAuth identity while enforcing last-method protection."""
+    response.headers["Cache-Control"] = "no-store"
+    token_response, new_raw_refresh = await unlink_user_identity(
+        session=session,
+        ctx=ctx,
+        provider=provider,
+        reauth_token=x_reauth_token,
+        user_agent=request.headers.get("user-agent"),
+        ip_address=request.client.host if request.client else None,
+    )
+    _set_refresh_cookie(response, new_raw_refresh)
+    return token_response

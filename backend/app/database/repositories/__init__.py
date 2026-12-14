@@ -50,6 +50,7 @@ from .user import (
 from .user_identity import (
     create_user_identity,
     get_user_identities_by_user_id,
+    get_user_identities_by_user_id_for_update,
     get_user_identity_by_provider,
 )
 
@@ -83,6 +84,7 @@ __all__ = [
     "get_user_by_id",
     "get_user_by_id_for_update",
     "get_user_identities_by_user_id",
+    "get_user_identities_by_user_id_for_update",
     "get_user_identity_by_provider",
     "purge_expired_security_tokens",
     "replace_code_chunks",

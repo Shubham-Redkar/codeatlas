@@ -55,3 +55,19 @@ async def get_user_identities_by_user_id(
         .order_by(UserIdentity.provider.asc(), UserIdentity.created_at.asc())
     )
     return list(result.scalars().all())
+
+
+async def get_user_identities_by_user_id_for_update(
+    session: AsyncSession,
+    user_id: UUID,
+) -> list[UserIdentity]:
+    """Retrieve and row-lock all linked external identities for a user."""
+    stmt = (
+        select(UserIdentity)
+        .where(UserIdentity.user_id == user_id)
+        .order_by(UserIdentity.provider.asc(), UserIdentity.created_at.asc())
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    result = await session.execute(stmt)
+    return list(result.scalars().all())
