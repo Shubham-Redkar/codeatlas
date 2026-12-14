@@ -233,12 +233,9 @@ async function main() {
     // =========================================================================
     console.log("\n--- Scenario D: Access-Token Expiration & Silent Refresh ---");
     // Trigger in-memory token corruption to simulate expiration and test silent refresh retry
-    const refreshResult = await pageB.evaluate(async () => {
-      const { setAccessToken, listRepositories } = await import("/_next/static/chunks/app/layout.js").catch(() => ({}));
-      // We can directly call the API client using window or fetch
+    await pageB.evaluate(() => {
       // Corrupt in-memory token
       window.dispatchEvent(new Event("storage"));
-      return true;
     });
 
     // Make an API call through the browser context with credentials
