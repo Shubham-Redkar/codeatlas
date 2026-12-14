@@ -521,3 +521,93 @@ async def test_unlink_rollback_and_task_4p4_followup_linking_races() -> None:
         fastapi_app.dependency_overrides.clear()
         await _cleanup(session_factory, [u1, u_a, u_b])
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_unlink_racing_with_initial_password_setup() -> None:
+    """Verify concurrent GitHub unlink and initial password setup remain atomic."""
+    engine = create_async_engine(get_test_database_url(), poolclass=NullPool)
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def _override_get_db():
+        async with session_factory() as s:
+            yield s
+
+    u1, fam1, acc1, ref1 = await _seed_user_pg(
+        session_factory,
+        email=f"unlink-setpw-{uuid4().hex[:8]}@example.com",
+        password=None,
+        providers=[("google", "goog-setpw-1"), ("github", "gh-setpw-1")],
+        auth_method="google",
+    )
+    settings = get_settings()
+
+    try:
+        fastapi_app.dependency_overrides[get_db] = _override_get_db
+        p_unlink, _ = create_reauth_proof(
+            user_id=u1,
+            session_family=fam1,
+            security_version=1,
+            purpose="unlink_identity",
+            target="github",
+            assurance_level="google_fresh_reauth",
+            settings=settings,
+        )
+        p_setpw, _ = create_reauth_proof(
+            user_id=u1,
+            session_family=fam1,
+            security_version=1,
+            purpose="set_password",
+            target=None,
+            assurance_level="google_fresh_reauth",
+            settings=settings,
+        )
+
+        async with AsyncClient(
+            transport=ASGITransport(app=fastapi_app), base_url="http://testserver"
+        ) as client:
+            unlink_res, setpw_res = await asyncio.gather(
+                client.delete(
+                    "/api/v1/account/identities/github",
+                    headers={
+                        "Authorization": f"Bearer {acc1}",
+                        "Cookie": f"codeatlas_refresh_token={ref1}",
+                        "X-Reauth-Token": p_unlink,
+                    },
+                ),
+                client.post(
+                    "/api/v1/account/password/set",
+                    json={"new_password": "InitialSetPw123!"},
+                    headers={
+                        "Authorization": f"Bearer {acc1}",
+                        "Cookie": f"codeatlas_refresh_token={ref1}",
+                        "X-Reauth-Token": p_setpw,
+                    },
+                ),
+            )
+
+        statuses = {unlink_res.status_code, setpw_res.status_code}
+        assert 200 in statuses
+        assert unlink_res.status_code in (200, 401, 403, 409)
+        assert setpw_res.status_code in (200, 401, 403, 409)
+
+        async with session_factory() as chk:
+            user_row = (await chk.execute(select(User).where(User.id == u1))).scalar_one()
+            idents = (
+                (await chk.execute(select(UserIdentity).where(UserIdentity.user_id == u1)))
+                .scalars()
+                .all()
+            )
+            usable_methods = (1 if user_row.hashed_password else 0) + len(idents)
+            assert usable_methods >= 1
+            # security_version incremented cleanly for each committed mutation (2 or 3)
+            expected_sv = (
+                1
+                + (1 if unlink_res.status_code == 200 else 0)
+                + (1 if setpw_res.status_code == 200 else 0)
+            )
+            assert user_row.security_version == expected_sv
+    finally:
+        fastapi_app.dependency_overrides.clear()
+        await _cleanup(session_factory, [u1])
+        await engine.dispose()

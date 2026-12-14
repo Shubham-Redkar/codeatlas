@@ -458,3 +458,193 @@ async def test_ordinary_oauth_login_racing_with_explicit_linking() -> None:
         fastapi_app.dependency_overrides.clear()
         await _cleanup_users(session_factory, [u1], extra_emails=[race_gh_email])
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_linking_callback_racing_with_logout_and_distinct_transactions() -> None:
+    """Verify linking callback vs logout race and distinct same-provider linking races."""
+    engine = create_async_engine(get_test_database_url(), poolclass=NullPool)
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def _override_get_db():
+        async with session_factory() as s:
+            yield s
+
+    u_logout, fam_logout, acc_logout, ref_logout = await _seed_pwd_user(
+        session_factory, email=f"link-logout-{uuid4().hex[:8]}@example.com"
+    )
+    u_dup, fam_dup, acc_dup, ref_dup = await _seed_pwd_user(
+        session_factory, email=f"link-dup-{uuid4().hex[:8]}@example.com"
+    )
+
+    settings = get_settings()
+    mock_settings = settings.model_copy(
+        update={
+            "github_client_id": "test-gh-id",
+            "github_client_secret": "test-gh-secret",
+        }
+    )
+
+    try:
+        fastapi_app.dependency_overrides[get_db] = _override_get_db
+        with (
+            patch("app.services.account.get_settings", return_value=mock_settings),
+            patch("app.api.routes.account.get_settings", return_value=mock_settings),
+            patch("app.api.routes.auth.get_settings", return_value=mock_settings),
+        ):
+            async with AsyncClient(
+                transport=ASGITransport(app=fastapi_app), base_url="http://testserver"
+            ) as client:
+                # 1. Linking callback vs logout race
+                p_logout, _ = create_reauth_proof(
+                    user_id=u_logout,
+                    session_family=fam_logout,
+                    security_version=1,
+                    purpose="link_identity",
+                    target="github",
+                    assurance_level="password_verified",
+                    settings=mock_settings,
+                )
+                s_logout = await client.post(
+                    "/api/v1/account/identities/github/link",
+                    headers={
+                        "Authorization": f"Bearer {acc_logout}",
+                        "Cookie": f"codeatlas_refresh_token={ref_logout}",
+                        "X-Reauth-Token": p_logout,
+                    },
+                )
+                assert s_logout.status_code == 200
+                st_logout = parse_qs(urlparse(s_logout.json()["authorization_url"]).query)["state"][
+                    0
+                ]
+                c_logout = s_logout.cookies.get("codeatlas_oauth_state")
+                assert c_logout
+
+                with patch(
+                    "app.api.routes.auth.httpx.AsyncClient",
+                    return_value=_mock_gh_http(910111, "logout-race@example.com"),
+                ):
+                    cb_res, logout_res = await asyncio.gather(
+                        client.get(
+                            f"/api/v1/auth/github/callback?code=c1&state={st_logout}",
+                            headers={
+                                "Cookie": (
+                                    f"codeatlas_oauth_state={c_logout}; "
+                                    f"codeatlas_refresh_token={ref_logout}"
+                                )
+                            },
+                            follow_redirects=False,
+                        ),
+                        client.post(
+                            "/api/v1/auth/logout",
+                            headers={"Cookie": f"codeatlas_refresh_token={ref_logout}"},
+                        ),
+                    )
+                assert cb_res.status_code in (302, 307)
+                assert logout_res.status_code == 200
+
+                async with session_factory() as chk_s:
+                    rf_row = (
+                        await chk_s.execute(
+                            select(RefreshTokenSession).where(
+                                RefreshTokenSession.token_family == fam_logout
+                            )
+                        )
+                    ).scalar_one()
+                    assert rf_row.is_revoked is True
+
+                # 2. Two distinct linking transactions for (u_dup, github) with different subjects
+                p_dup1, _ = create_reauth_proof(
+                    user_id=u_dup,
+                    session_family=fam_dup,
+                    security_version=1,
+                    purpose="link_identity",
+                    target="github",
+                    assurance_level="password_verified",
+                    settings=mock_settings,
+                )
+                p_dup2, _ = create_reauth_proof(
+                    user_id=u_dup,
+                    session_family=fam_dup,
+                    security_version=1,
+                    purpose="link_identity",
+                    target="github",
+                    assurance_level="password_verified",
+                    settings=mock_settings,
+                )
+                s1 = await client.post(
+                    "/api/v1/account/identities/github/link",
+                    headers={
+                        "Authorization": f"Bearer {acc_dup}",
+                        "Cookie": f"codeatlas_refresh_token={ref_dup}",
+                        "X-Reauth-Token": p_dup1,
+                    },
+                )
+                s2 = await client.post(
+                    "/api/v1/account/identities/github/link",
+                    headers={
+                        "Authorization": f"Bearer {acc_dup}",
+                        "Cookie": f"codeatlas_refresh_token={ref_dup}",
+                        "X-Reauth-Token": p_dup2,
+                    },
+                )
+                assert s1.status_code == 200 and s2.status_code == 200
+                st1 = parse_qs(urlparse(s1.json()["authorization_url"]).query)["state"][0]
+                st2 = parse_qs(urlparse(s2.json()["authorization_url"]).query)["state"][0]
+                c1 = s1.cookies.get("codeatlas_oauth_state")
+                c2 = s2.cookies.get("codeatlas_oauth_state")
+                assert c1 and c2
+
+                gh_clients = [
+                    _mock_gh_http(910221, "dup1@example.com"),
+                    _mock_gh_http(910222, "dup2@example.com"),
+                ]
+                with patch("app.api.routes.auth.httpx.AsyncClient", side_effect=gh_clients):
+                    r_dup1, r_dup2 = await asyncio.gather(
+                        client.get(
+                            f"/api/v1/auth/github/callback?code=d1&state={st1}",
+                            headers={
+                                "Cookie": (
+                                    f"codeatlas_oauth_state={c1}; codeatlas_refresh_token={ref_dup}"
+                                )
+                            },
+                            follow_redirects=False,
+                        ),
+                        client.get(
+                            f"/api/v1/auth/github/callback?code=d2&state={st2}",
+                            headers={
+                                "Cookie": (
+                                    f"codeatlas_oauth_state={c2}; codeatlas_refresh_token={ref_dup}"
+                                )
+                            },
+                            follow_redirects=False,
+                        ),
+                    )
+                locs = [r_dup1.headers["location"], r_dup2.headers["location"]]
+                assert sum("link_status=success" in loc for loc in locs) == 1
+                assert (
+                    sum(
+                        "link_status=already_linked" in loc or "link_status=error" in loc
+                        for loc in locs
+                    )
+                    == 1
+                )
+
+                async with session_factory() as chk_dup:
+                    gh_idents = (
+                        (
+                            await chk_dup.execute(
+                                select(UserIdentity).where(
+                                    UserIdentity.user_id == u_dup,
+                                    UserIdentity.provider == "github",
+                                )
+                            )
+                        )
+                        .scalars()
+                        .all()
+                    )
+                    assert len(gh_idents) == 1
+    finally:
+        fastapi_app.dependency_overrides.clear()
+        await _cleanup_users(session_factory, [u_logout, u_dup])
+        await engine.dispose()
