@@ -1,5 +1,6 @@
 from .base import Base
 from .code_chunk import CodeChunkRecord
+from .consumed_security_token import ConsumedSecurityToken
 from .file_dependency import FileDependency
 from .refresh_token import RefreshTokenSession
 from .repository import Repository
@@ -12,6 +13,7 @@ from .user_identity import UserIdentity
 __all__ = [
     "Base",
     "CodeChunkRecord",
+    "ConsumedSecurityToken",
     "FileDependency",
     "RefreshTokenSession",
     "Repository",

@@ -85,4 +85,9 @@ class UserIdentity(Base):
             "provider_user_id",
             name="uq_user_identities_provider_subject",
         ),
+        UniqueConstraint(
+            "user_id",
+            "provider",
+            name="uq_user_identities_user_provider",
+        ),
     )
