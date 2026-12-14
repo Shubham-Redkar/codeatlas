@@ -312,16 +312,37 @@ describe("API Client", () => {
   });
 
   // 9. Sensitive account mutation 401 retry exclusion
-  it("excludes auth, password, and reauthenticate endpoints from 401 auto-retry", () => {
-    assert.strictEqual(isNonRetryableAuthOrAccountPath("/api/v1/auth/login"), true);
-    assert.strictEqual(isNonRetryableAuthOrAccountPath("/api/v1/account/password/set"), true);
-    assert.strictEqual(isNonRetryableAuthOrAccountPath("/api/v1/account/password/change"), true);
-    assert.strictEqual(isNonRetryableAuthOrAccountPath("/api/v1/account/reauthenticate"), true);
+  it("excludes auth, password, reauthenticate, and non-GET identity mutations from 401 auto-retry", () => {
+    assert.strictEqual(isNonRetryableAuthOrAccountPath("/api/v1/auth/login", "POST"), true);
     assert.strictEqual(
-      isNonRetryableAuthOrAccountPath("/api/v1/account/reauthenticate/exchange"),
+      isNonRetryableAuthOrAccountPath("/api/v1/account/password/set", "POST"),
       true
     );
-    assert.strictEqual(isNonRetryableAuthOrAccountPath("/api/v1/account/profile"), false);
-    assert.strictEqual(isNonRetryableAuthOrAccountPath("/api/v1/repositories"), false);
+    assert.strictEqual(
+      isNonRetryableAuthOrAccountPath("/api/v1/account/password/change", "POST"),
+      true
+    );
+    assert.strictEqual(
+      isNonRetryableAuthOrAccountPath("/api/v1/account/reauthenticate", "POST"),
+      true
+    );
+    assert.strictEqual(
+      isNonRetryableAuthOrAccountPath("/api/v1/account/reauthenticate/exchange", "POST"),
+      true
+    );
+    assert.strictEqual(
+      isNonRetryableAuthOrAccountPath("/api/v1/account/identities/google", "DELETE"),
+      true
+    );
+    assert.strictEqual(
+      isNonRetryableAuthOrAccountPath("/api/v1/account/identities/github/link", "POST"),
+      true
+    );
+    assert.strictEqual(
+      isNonRetryableAuthOrAccountPath("/api/v1/account/identities", "GET"),
+      false
+    );
+    assert.strictEqual(isNonRetryableAuthOrAccountPath("/api/v1/account/profile", "PATCH"), false);
+    assert.strictEqual(isNonRetryableAuthOrAccountPath("/api/v1/repositories", "GET"), false);
   });
 });
