@@ -68,12 +68,17 @@ export function ConnectedAccountsSection({
                   Email &amp; Password
                 </span>
                 {eligibility.hasPassword ? (
-                  <Badge variant="secondary" className="gap-1">
+                  <Badge
+                    variant="outline"
+                    className="gap-1 border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                  >
                     <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
                     Connected
                   </Badge>
                 ) : (
-                  <Badge variant="outline">Not configured</Badge>
+                  <Badge variant="outline" className="text-muted-foreground">
+                    Not configured
+                  </Badge>
                 )}
               </div>
               <p className="mt-0.5 truncate text-xs text-muted-foreground">
@@ -98,12 +103,17 @@ export function ConnectedAccountsSection({
                     Google
                   </span>
                   {eligibility.hasGoogle ? (
-                    <Badge variant="secondary" className="gap-1">
+                    <Badge
+                      variant="outline"
+                      className="gap-1 border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                    >
                       <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
                       Connected
                     </Badge>
                   ) : (
-                    <Badge variant="outline">Not connected</Badge>
+                    <Badge variant="outline" className="text-muted-foreground">
+                      Not connected
+                    </Badge>
                   )}
                   {googleIdentity?.is_email_verified && (
                     <Badge variant="outline" className="text-[11px]">
@@ -174,12 +184,17 @@ export function ConnectedAccountsSection({
                     GitHub
                   </span>
                   {eligibility.hasGitHub ? (
-                    <Badge variant="secondary" className="gap-1">
+                    <Badge
+                      variant="outline"
+                      className="gap-1 border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                    >
                       <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
                       Connected
                     </Badge>
                   ) : (
-                    <Badge variant="outline">Not connected</Badge>
+                    <Badge variant="outline" className="text-muted-foreground">
+                      Not connected
+                    </Badge>
                   )}
                   {githubIdentity?.is_email_verified && (
                     <Badge variant="outline" className="text-[11px]">

@@ -212,7 +212,7 @@ export function ProfileSection({ user, onUserUpdated }: ProfileSectionProps) {
             value={user.email}
             readOnly
             disabled
-            className="h-9 text-sm bg-muted/40 text-muted-foreground cursor-not-allowed"
+            className="h-9 text-sm bg-muted/50 text-foreground/85 disabled:opacity-100 cursor-not-allowed"
           />
           <p className="text-xs text-muted-foreground">
             Primary email addresses are read-only and cannot be changed in this version.

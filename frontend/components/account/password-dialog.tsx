@@ -74,7 +74,7 @@ function PasswordDialogInner({
   const title = isSetMode ? "Set account password" : "Change password";
   const description = isSetMode
     ? "Create a password so you can also sign in with your email address."
-    : "Enter your current password and choose a new password. Other active sessions will be revoked.";
+    : "Enter your current password and choose a new password. Changing your password will sign you out of your other devices.";
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -127,7 +127,7 @@ function PasswordDialogInner({
       onSuccess(
         isSetMode
           ? "Password configured for your account."
-          : "Password updated and other active sessions revoked.",
+          : "Password updated. Other devices have been signed out.",
       );
     } catch (err) {
       if (err instanceof ApiClientError) {

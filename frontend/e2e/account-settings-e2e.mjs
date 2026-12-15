@@ -282,7 +282,7 @@ async function main() {
     await page.fill("#current-password-input", initialPassword);
     await page.click('button:has-text("Update password")');
     await page.waitForSelector(
-      "text=Password updated and other active sessions revoked.",
+      "text=Password updated. Other devices have been signed out.",
       { timeout: 10000 },
     );
 
@@ -534,7 +534,7 @@ async function main() {
     await page.fill("#confirm-password-input", finalRacePassword);
     await page.click('button:has-text("Update password")');
     await page.waitForSelector(
-      "text=Password updated and other active sessions revoked.",
+      "text=Password updated. Other devices have been signed out.",
       { timeout: 10000 },
     );
     await page.waitForTimeout(900);

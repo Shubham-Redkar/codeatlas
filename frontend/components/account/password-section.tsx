@@ -36,9 +36,16 @@ export function PasswordSection({
             </CardDescription>
           </div>
           {eligibility.hasPassword ? (
-            <Badge variant="secondary">Configured</Badge>
+            <Badge
+              variant="outline"
+              className="border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+            >
+              Configured
+            </Badge>
           ) : (
-            <Badge variant="outline">Not configured</Badge>
+            <Badge variant="outline" className="text-muted-foreground">
+              Not configured
+            </Badge>
           )}
         </div>
       </CardHeader>
@@ -57,7 +64,7 @@ export function PasswordSection({
               </p>
               <p className="mt-0.5 text-xs text-muted-foreground">
                 {eligibility.hasPassword
-                  ? "Changing your password revokes all other active refresh sessions."
+                  ? "Changing your password will sign you out of your other devices."
                   : "Add a password to sign in with your primary email address as well."}
               </p>
             </div>
