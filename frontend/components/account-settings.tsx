@@ -37,6 +37,24 @@ interface ReauthChallengeState {
   target: SupportedProvider | null;
 }
 
+const REAUTH_REASON_MESSAGES: Record<string, string> = {
+  missing_auth_time:
+    "Google did not provide a fresh authentication timestamp (auth_time). Fresh verification is required for this action.",
+  stale_auth_time:
+    "Your Google sign-in session is older than 5 minutes. Please sign in freshly with Google and try again.",
+  invalid_auth_time:
+    "Google returned an invalid authentication timestamp. Please try again.",
+  future_auth_time:
+    "Google returned a future authentication timestamp outside clock tolerance. Please try again.",
+  subject_mismatch:
+    "The Google account you verified with does not match the Google identity linked to this CodeAtlas account.",
+  session_or_identity_invalid:
+    "Your session or linked Google identity is no longer active. Please sign in again.",
+  provider_denied: "Google verification was cancelled.",
+  replayed_state:
+    "This verification request was already processed or expired. Please try again.",
+};
+
 function cleanSettingsCallbackUrl(): void {
   if (typeof window === "undefined") return;
   const url = new URL(window.location.href);
@@ -46,6 +64,7 @@ function cleanSettingsCallbackUrl(): void {
     "provider",
     "message",
     "error",
+    "reason",
   ];
   let changed = false;
   for (const key of keysToDelete) {
@@ -211,6 +230,7 @@ function AccountSettingsInner() {
     processedCallbackRef.current = true;
 
     const providerParam = params.get("provider");
+    const reasonParam = params.get("reason");
     const messageParam = params.get("message") || params.get("error");
 
     cleanSettingsCallbackUrl();
@@ -239,11 +259,15 @@ function AccountSettingsInner() {
 
     if (reauthStatus === "error") {
       consumePendingReauthIntent();
+      const friendlyReason = reasonParam
+        ? REAUTH_REASON_MESSAGES[reasonParam]
+        : undefined;
       queueMicrotask(() => {
         setStatusBanner({
           kind: "error",
           message:
             messageParam ??
+            friendlyReason ??
             "Google verification did not complete. Please try again.",
         });
       });

@@ -8,6 +8,7 @@ export type ReauthPurpose =
 export type ReauthAssuranceLevel =
   | "password_verified"
   | "google_fresh_reauth"
+  | "google_session_reauth"
   | "github_session_reauth";
 
 export interface AccountProfileUpdateRequest {

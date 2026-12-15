@@ -8,6 +8,7 @@ ReauthPurpose = Literal["set_password", "link_identity", "unlink_identity"]
 ReauthAssuranceLevel = Literal[
     "password_verified",
     "google_fresh_reauth",
+    "google_session_reauth",
     "github_session_reauth",
 ]
 

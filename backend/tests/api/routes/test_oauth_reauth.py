@@ -547,10 +547,6 @@ async def test_google_reauth_rejects_missing_malformed_future_auth_time_and_boun
         now_ts = int(datetime.now(UTC).timestamp())
         bad_cases = [
             (
-                "missing_auth_time",
-                {"sub": "google-auth-time-sub", "email": "ada@example.com"},
-            ),
-            (
                 "invalid_auth_time",
                 {"sub": "google-auth-time-sub", "auth_time": "not-an-int"},
             ),
@@ -646,6 +642,53 @@ async def test_google_reauth_rejects_missing_malformed_future_auth_time_and_boun
         )
         assert ex_resp.status_code == 200
         assert 1 <= ex_resp.json()["expires_in"] <= 65
+
+        # When Google omits auth_time, callback grants google_session_reauth
+        s_omit = await oauth_reauth_client.post(
+            "/api/v1/account/reauthenticate/oauth/google/start",
+            json={"purpose": "set_password"},
+            headers={
+                "Authorization": f"Bearer {access_token}",
+                "Cookie": f"codeatlas_refresh_token={raw_refresh}",
+            },
+        )
+        qs_omit = parse_qs(urlparse(s_omit.json()["authorization_url"]).query)
+        state_omit, nonce_omit = qs_omit["state"][0], qs_omit["nonce"][0]
+        cookie_omit = s_omit.cookies.get("codeatlas_reauth_oauth_state")
+        assert cookie_omit
+
+        with (
+            patch("app.api.routes.account.httpx.AsyncClient", return_value=mock_http_client),
+            patch(
+                "app.api.routes.account.validate_google_id_token",
+                return_value={
+                    "sub": "google-auth-time-sub",
+                    "email": "ada@example.com",
+                    "nonce": nonce_omit,
+                },
+            ),
+        ):
+            cb_omit = await oauth_reauth_client.get(
+                f"/api/v1/account/reauthenticate/oauth/google/callback?code=ok&state={state_omit}",
+                headers={"Cookie": f"codeatlas_reauth_oauth_state={cookie_omit}"},
+                follow_redirects=False,
+            )
+        assert cb_omit.status_code == 302
+        handoff_omit = cb_omit.cookies.get("codeatlas_reauth_handoff")
+        assert handoff_omit
+
+        ex_omit = await oauth_reauth_client.post(
+            "/api/v1/account/reauthenticate/exchange",
+            headers={
+                "Authorization": f"Bearer {access_token}",
+                "Cookie": (
+                    f"codeatlas_refresh_token={raw_refresh}; "
+                    f"codeatlas_reauth_handoff={handoff_omit}"
+                ),
+            },
+        )
+        assert ex_omit.status_code == 200
+        assert ex_omit.json()["assurance_level"] == "google_session_reauth"
 
 
 @pytest.mark.asyncio

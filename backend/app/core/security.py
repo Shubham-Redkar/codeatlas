@@ -265,12 +265,23 @@ REAUTH_PROOF_EXPIRE_SECONDS = 300
 REAUTH_HANDOFF_EXPIRE_SECONDS = 120
 REAUTH_ALLOWED_PURPOSES = frozenset({"set_password", "link_identity", "unlink_identity"})
 REAUTH_ALLOWED_ASSURANCES = frozenset(
-    {"password_verified", "google_fresh_reauth", "github_session_reauth"}
+    {
+        "password_verified",
+        "google_fresh_reauth",
+        "google_session_reauth",
+        "github_session_reauth",
+    }
 )
 REAUTH_OPERATION_ASSURANCE_POLICY: dict[str, frozenset[str]] = {
-    "set_password": frozenset({"password_verified", "google_fresh_reauth"}),
-    "link_identity": frozenset({"password_verified", "google_fresh_reauth"}),
-    "unlink_identity": frozenset({"password_verified", "google_fresh_reauth"}),
+    "set_password": frozenset(
+        {"password_verified", "google_fresh_reauth", "google_session_reauth"}
+    ),
+    "link_identity": frozenset(
+        {"password_verified", "google_fresh_reauth", "google_session_reauth"}
+    ),
+    "unlink_identity": frozenset(
+        {"password_verified", "google_fresh_reauth", "google_session_reauth"}
+    ),
 }
 
 

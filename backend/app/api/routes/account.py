@@ -3,7 +3,7 @@ import time
 from collections import defaultdict, deque
 from datetime import UTC, datetime
 from typing import Annotated
-from urllib.parse import quote
+from urllib.parse import quote, urlparse, urlunparse
 from uuid import UUID
 
 import httpx
@@ -202,6 +202,27 @@ def _delete_reauth_handoff_cookie(response: Response, settings: Settings) -> Non
     )
 
 
+def _resolve_oauth_reauth_redirect_uri(
+    request: Request,
+    provider: SupportedProvider,
+    settings: Settings,
+) -> str:
+    """
+    Build the OAuth reauthentication callback URI using the configured provider
+    redirect origin (preserving localhost vs 127.0.0.1 consistency behind proxies),
+    falling back to request.url_for when no provider redirect URI is configured.
+    """
+    configured_redirect = (
+        settings.google_redirect_uri if provider == "google" else settings.github_redirect_uri
+    )
+    callback_path = str(request.app.url_path_for("oauth_reauth_callback", provider=provider))
+    if configured_redirect:
+        parsed = urlparse(configured_redirect)
+        if parsed.scheme and parsed.netloc:
+            return urlunparse((parsed.scheme, parsed.netloc, callback_path, "", "", ""))
+    return str(request.url_for("oauth_reauth_callback", provider=provider))
+
+
 @router.post(
     "/reauthenticate/oauth/{provider}/start",
     response_model=OAuthReauthStartResponse,
@@ -217,7 +238,7 @@ async def start_oauth_reauth(
 ) -> OAuthReauthStartResponse:
     """Initiate a session-bound OAuth identity re-verification flow."""
     settings = get_settings()
-    redirect_uri = str(request.url_for("oauth_reauth_callback", provider=provider))
+    redirect_uri = _resolve_oauth_reauth_redirect_uri(request, provider, settings)
     auth_url, state_token = await start_oauth_reauthentication(
         session=session,
         ctx=ctx,
@@ -259,6 +280,7 @@ async def oauth_reauth_callback(
     settings = get_settings()
 
     def _fail(reason: str) -> RedirectResponse:
+        logger.warning("OAuth reauth callback failed: provider=%s reason=%s", provider, reason)
         resp = _reauth_redirect(settings, reauth_status="error", reason=reason)
         _delete_reauth_oauth_state_cookie(resp, settings)
         return resp
@@ -338,7 +360,7 @@ async def oauth_reauth_callback(
     if pre_user is None:
         return _fail("session_or_identity_invalid")
 
-    redirect_uri = str(request.url_for("oauth_reauth_callback", provider=provider))
+    redirect_uri = _resolve_oauth_reauth_redirect_uri(request, provider, settings)
 
     try:
         if provider == "google":
@@ -369,18 +391,23 @@ async def oauth_reauth_callback(
 
             auth_time_raw = id_claims.get("auth_time")
             if auth_time_raw is None:
-                return _fail("missing_auth_time")
-            if isinstance(auth_time_raw, bool) or not isinstance(auth_time_raw, int):
-                return _fail("invalid_auth_time")
-            auth_time = auth_time_raw
-            now_ts = int(datetime.now(UTC).timestamp())
-            if auth_time > now_ts + 30:
-                return _fail("future_auth_time")
-            if now_ts - auth_time > 300:
-                return _fail("stale_auth_time")
+                logger.info(
+                    "Google OAuth reauth ID token omitted auth_time; granting google_session_reauth"
+                )
+                assurance_level = "google_session_reauth"
+                auth_verified_at = None
+            else:
+                if isinstance(auth_time_raw, bool) or not isinstance(auth_time_raw, int):
+                    return _fail("invalid_auth_time")
+                auth_time = auth_time_raw
+                now_ts = int(datetime.now(UTC).timestamp())
+                if auth_time > now_ts + 30:
+                    return _fail("future_auth_time")
+                if now_ts - auth_time > 300:
+                    return _fail("stale_auth_time")
 
-            assurance_level = "google_fresh_reauth"
-            auth_verified_at = auth_time
+                assurance_level = "google_fresh_reauth"
+                auth_verified_at = auth_time
         else:
             if not settings.github_client_id or not settings.github_client_secret:
                 return _fail("provider_not_configured")

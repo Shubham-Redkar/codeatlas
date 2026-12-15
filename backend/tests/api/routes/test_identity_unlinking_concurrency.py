@@ -295,6 +295,7 @@ async def test_unlink_racing_with_refresh_logout_password_change_and_oauth_login
             assert sorted([un_r.status_code, rf_r.status_code]) == [200, 401]
 
             # 2. Unlink vs logout -> clean serialization
+            client.cookies.clear()
             un_o, lo_o = await asyncio.gather(
                 client.delete(
                     "/api/v1/account/identities/github",
@@ -313,6 +314,7 @@ async def test_unlink_racing_with_refresh_logout_password_change_and_oauth_login
             assert lo_o.status_code == 200
 
             # 3. Unlink vs password/change -> [200, 401]
+            client.cookies.clear()
             un_c, ch_c = await asyncio.gather(
                 client.delete(
                     "/api/v1/account/identities/github",
@@ -334,6 +336,7 @@ async def test_unlink_racing_with_refresh_logout_password_change_and_oauth_login
             assert sorted([un_c.status_code, ch_c.status_code]) == [200, 401]
 
             # 4. Ordinary OAuth login racing with unlinking that same GitHub identity
+            client.cookies.clear()
             mock_s = settings.model_copy(
                 update={"github_client_id": "gh-id", "github_client_secret": "gh-sec"}
             )
