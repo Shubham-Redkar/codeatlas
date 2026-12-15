@@ -1,6 +1,8 @@
+import ipaddress
+from urllib.parse import urlparse
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
 
 
 class RepositoryCreateRequest(BaseModel):
@@ -33,6 +35,38 @@ class RepositoryCreateRequest(BaseModel):
         ),
         examples=["main"],
     )
+
+    @field_validator("url")
+    @classmethod
+    def validate_safe_remote_url(cls, value: HttpUrl) -> HttpUrl:
+        parsed = urlparse(str(value))
+        if parsed.username or parsed.password:
+            raise ValueError("Repository URL must not contain embedded credentials.")
+        hostname = (parsed.hostname or "").strip().lower()
+        if not hostname or hostname == "localhost" or hostname.endswith(".local"):
+            raise ValueError("Repository URL host is not allowed.")
+        try:
+            ip_obj = ipaddress.ip_address(hostname)
+            if (
+                ip_obj.is_private
+                or ip_obj.is_loopback
+                or ip_obj.is_link_local
+                or ip_obj.is_multicast
+                or ip_obj.is_reserved
+                or ip_obj.is_unspecified
+            ):
+                raise ValueError("Private or loopback repository URLs are not allowed.")
+        except ValueError as exc:
+            if "not allowed" in str(exc):
+                raise
+        return value
+
+    @field_validator("branch")
+    @classmethod
+    def validate_safe_branch(cls, value: str | None) -> str | None:
+        if value is not None and value.startswith("-"):
+            raise ValueError("Branch name must not start with '-'.")
+        return value
 
 
 class RepositoryResponse(BaseModel):

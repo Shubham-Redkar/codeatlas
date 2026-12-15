@@ -30,15 +30,22 @@ async def clone_repository(
     command = [
         "git",
         "clone",
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "core.symlinks=false",
         "--depth",
         "1",
         "--single-branch",
+        "--no-recurse-submodules",
     ]
+    if url.startswith(("http://", "https://")):
+        command.extend(["-c", "protocol.file.allow=never"])
 
     if branch is not None:
         command.extend(["--branch", branch])
 
-    command.extend([url, str(destination)])
+    command.extend(["--", url, str(destination)])
 
     process: asyncio.subprocess.Process | None = None
 

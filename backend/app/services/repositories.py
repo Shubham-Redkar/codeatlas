@@ -45,6 +45,11 @@ async def ingest_repository(
     """
     repository_name = repository_name_from_url(url)
 
+    # Close any implicit read transaction opened by auth dependencies before cloning
+    # or starting explicit `async with session.begin():` blocks.
+    if session.in_transaction() is True:
+        await session.commit()
+
     with TemporaryDirectory(prefix="codeatlas-") as temporary_directory:
         repository_path = Path(temporary_directory) / "repository"
 

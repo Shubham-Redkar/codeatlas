@@ -14,4 +14,9 @@ def discover_files(
             f"Repository directory not found: {repository_path}",
         )
 
-    return [path for path in repository_path.rglob("*") if path.is_file()]
+    repo_root = repository_path.resolve()
+    return [
+        path
+        for path in repository_path.rglob("*")
+        if not path.is_symlink() and path.is_file() and path.resolve().is_relative_to(repo_root)
+    ]
