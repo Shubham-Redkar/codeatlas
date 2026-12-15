@@ -1,9 +1,12 @@
 import { spawn, execFileSync } from "node:child_process";
+import http from "node:http";
 import assert from "node:assert";
 import { chromium } from "playwright";
 
-const BACKEND_PORT = 8000;
-const FRONTEND_PORT = 3000;
+const BACKEND_PORT = Number(process.env.E2E_BACKEND_PORT || 8000);
+const FRONTEND_PORT = Number(process.env.E2E_FRONTEND_PORT || 3000);
+const USE_ISOLATED_PROXY = BACKEND_PORT !== 8000 || FRONTEND_PORT !== 3000;
+const NEXT_INTERNAL_PORT = USE_ISOLATED_PROXY ? FRONTEND_PORT + 100 : FRONTEND_PORT;
 const TEST_DB = "codeatlas_test";
 const BASE_URL = `http://localhost:${FRONTEND_PORT}`;
 const BACKEND_URL = `http://127.0.0.1:${BACKEND_PORT}`;
@@ -72,7 +75,7 @@ async function main() {
   console.log("Starting Next.js frontend on port:", FRONTEND_PORT);
   const frontendProc = spawn(
     "npx",
-    ["next", "start", "-p", String(FRONTEND_PORT)],
+    ["next", "start", "-p", String(NEXT_INTERNAL_PORT)],
     {
       cwd: "/home/shubham/projects/codeatlas/frontend",
       env: {
@@ -83,6 +86,35 @@ async function main() {
     }
   );
 
+  let proxyServer = null;
+  if (USE_ISOLATED_PROXY) {
+    proxyServer = http.createServer((req, res) => {
+      const reqUrl = req.url || "/";
+      const isApi = reqUrl.startsWith("/api/backend/");
+      const targetPort = isApi ? BACKEND_PORT : NEXT_INTERNAL_PORT;
+      const targetPath = isApi ? reqUrl.replace(/^\/api\/backend/, "") : reqUrl;
+      const proxyReq = http.request(
+        {
+          hostname: "127.0.0.1",
+          port: targetPort,
+          path: targetPath,
+          method: req.method,
+          headers: req.headers,
+        },
+        (proxyRes) => {
+          res.writeHead(proxyRes.statusCode || 500, proxyRes.headers);
+          proxyRes.pipe(res, { end: true });
+        }
+      );
+      proxyReq.on("error", (err) => {
+        res.writeHead(502, { "Content-Type": "text/plain" });
+        res.end(String(err));
+      });
+      req.pipe(proxyReq, { end: true });
+    });
+    await new Promise((resolve) => proxyServer.listen(FRONTEND_PORT, "127.0.0.1", resolve));
+  }
+
   frontendProc.stdout.on("data", (data) => {
     console.log("[Frontend]", data.toString().trim());
   });
@@ -92,13 +124,21 @@ async function main() {
 
   const cleanup = () => {
     try {
+      proxyServer?.closeAllConnections?.();
+      proxyServer?.close();
+    } catch {}
+    try {
       backendProc.kill("SIGKILL");
     } catch {}
     try {
       frontendProc.kill("SIGKILL");
     } catch {}
     try {
-      execFileSync("fuser", ["-k", "8000/tcp", "3000/tcp"], { stdio: "ignore" });
+      execFileSync(
+        "fuser",
+        ["-k", `${BACKEND_PORT}/tcp`, `${FRONTEND_PORT}/tcp`, `${NEXT_INTERNAL_PORT}/tcp`],
+        { stdio: "ignore" }
+      );
     } catch {}
   };
 

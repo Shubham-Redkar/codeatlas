@@ -243,7 +243,19 @@ async function main() {
     await page.screenshot({
       path: path.join(SCREENSHOT_DIR, "account-settings-password-change-dialog.png"),
     });
-    // Keyboard Escape closes dialog and restores focus to trigger button
+    // Keyboard Tab / Shift+Tab inside dialog keeps focus inside dialog, and Escape restores focus
+    for (let i = 0; i < 4; i++) {
+      await page.keyboard.press("Tab");
+    }
+    const focusInsideDialog = await page.evaluate(() => {
+      const dialog = document.querySelector('[role="dialog"]');
+      return Boolean(dialog && dialog.contains(document.activeElement));
+    });
+    assert.strictEqual(
+      focusInsideDialog,
+      true,
+      "Tab navigation inside PasswordDialog must keep focus inside the dialog",
+    );
     await page.keyboard.press("Escape");
     await page.waitForSelector("#password-dialog-title", {
       state: "detached",
@@ -484,6 +496,62 @@ async function main() {
       "0",
       "Real Google identity row must be deleted in codeatlas_test",
     );
+
+    // ------------------------------------------------------------------
+    // Scenario M2: Delayed Set-Cookie Refresh-Cookie Race Safety
+    // ------------------------------------------------------------------
+    let delayedRefreshDone = false;
+    await page.route("**/api/v1/auth/refresh", async (route) => {
+      if (!delayedRefreshDone) {
+        delayedRefreshDone = true;
+        await new Promise((r) => setTimeout(r, 700));
+        await route.fulfill({
+          status: 401,
+          headers: {
+            "Content-Type": "application/json",
+            "Set-Cookie":
+              "codeatlas_refresh_token=stale-revoked-token; Path=/; HttpOnly; SameSite=Lax",
+          },
+          body: JSON.stringify({ detail: "Refresh token has been revoked." }),
+        });
+        return;
+      }
+      await route.continue();
+    });
+
+    const finalRacePassword = "FinalRacePassword789!";
+    await page.evaluate(() => {
+      void fetch("/api/backend/api/v1/auth/refresh", {
+        method: "POST",
+        credentials: "include",
+      });
+    });
+
+    await page.click('button:has-text("Change password")');
+    await page.waitForSelector("#password-dialog-title", { timeout: 5000 });
+    await page.fill("#current-password-input", updatedPassword);
+    await page.fill("#new-password-input", finalRacePassword);
+    await page.fill("#confirm-password-input", finalRacePassword);
+    await page.click('button:has-text("Update password")');
+    await page.waitForSelector(
+      "text=Password updated and other active sessions revoked.",
+      { timeout: 10000 },
+    );
+    await page.waitForTimeout(900);
+
+    // Reload: stale cookie must NOT restore old session; old password must fail; new password must work
+    await page.unroute("**/api/v1/auth/refresh");
+    await page.reload({ waitUntil: "networkidle" });
+    await page.waitForURL(`${BASE_URL}/login`, { timeout: 10000 });
+    await page.fill("#login-email", uniqueEmail);
+    await page.fill("#login-password", updatedPassword);
+    await page.click('button[type="submit"]');
+    await page.waitForSelector('[role="alert"]:not(#__next-route-announcer__)', {
+      timeout: 10000,
+    });
+    await page.fill("#login-password", finalRacePassword);
+    await page.click('button[type="submit"]');
+    await page.waitForURL(`${BASE_URL}/`, { timeout: 15000 });
 
     await context.close();
     await mockContext.close();
