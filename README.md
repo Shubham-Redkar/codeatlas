@@ -50,31 +50,37 @@ flowchart TD
 
 ## Current Status
 
-> **Development Status: Phase 6 (LLM Reasoning) Complete**
+> **Development Status: MVP Complete (Phases 1–7 Verified)**
 
-CodeAtlas currently supports end-to-end repository indexing, dependency and symbol graph analysis, hybrid semantic code retrieval, and LLM-powered code reasoning with deterministic citation validation.
+CodeAtlas supports end-to-end public GitHub repository ingestion, Tree-sitter AST indexing, file-level dependency graphs, hybrid semantic + graph retrieval, repository-aware LLM reasoning with deterministic citation validation, authentication (email/password, Google OAuth, GitHub OAuth), and unified account management.
 
-### Implemented Capabilities (Phases 1–6)
+### Implemented Capabilities
 
-- **Repository Ingestion & Incremental Indexing:** Clone Git repositories, filter supported files, detect programming languages, hash file content, and incrementally re-index on change.
+- **Authentication & Account Management:** Argon2id password hashing, in-memory JWT access tokens, HttpOnly rotating refresh cookies with reuse detection, Google OAuth/OIDC, GitHub OAuth, explicit identity linking/unlinking, and sensitive-operation reauthentication.
+- **Repository Ingestion & Isolation:** Clone public GitHub HTTPS repositories (`https://github.com/<owner>/<repo>`) with SSRF, credential, symlink, and git-hook hardening, scoped per authenticated user (`user_id`).
 - **Code Intelligence & AST Parsing:** Parse Python, JavaScript, and TypeScript using Tree-sitter. Extract symbols (functions, methods, classes), imports, calls, and inheritance relationships with database persistence.
-- **Code Graph Construction:** Build cross-file dependency graphs and symbol call graphs with cycle-safe direct and transitive traversal. Perform symbol impact analysis.
-- **Code-Aware Chunking:** Chunk source code along symbol and structure boundaries rather than arbitrary token windows.
-- **Local Embeddings:** Generate 1024-dimensional dense vector embeddings using local Ollama (`qwen3-embedding:0.6b`).
-- **Vector Search:** Store embeddings in PostgreSQL using `pgvector` with cosine distance similarity search.
-- **Graph-Based Code Retrieval:** Traverse symbol relationships with bounded breadth-first search (BFS) to surface structurally connected code.
-- **Hybrid Retrieval (RRF):** Combine vector similarity search and graph traversal rankings using Reciprocal Rank Fusion.
-- **Deterministic Reranking:** Heuristic structural and lexical reranking (symbol match, import overlap, exact term matches) bounded to 30% of the RRF score.
-- **Context Construction & Character Budgeting:** Pack retrieved chunks into prompt context with greedy character budget enforcement, formatting chunk boundaries, lines, and provenance metadata.
-- **LLM Reasoning:** Local text generation using Ollama (`qwen2.5-coder:7b`) via direct async HTTPX integration without heavyweight orchestrator dependencies.
-- **Upstream AI Error Classification:** Map Ollama connection errors (HTTP 503), timeouts (HTTP 504), and status/payload errors (HTTP 502) to precise HTTP responses while sanitizing sensitive internal URLs.
-- **Deterministic Citation Validation:** Extract file and line citations (`path/to/file.py:10-25` or `path/to/file.py:10`), check line containment against prompt-included source ranges, support unambiguous basename fallbacks, detect out-of-bounds line numbers, and flag malformed syntax.
-- **API Exposure:** Expose repository ingestion, dependency graph exploration, and code reasoning with validated citations via FastAPI.
+- **Code Graph Construction:** Build file-level static import dependency graphs and symbol call graphs with cycle-safe direct and transitive traversal.
+- **Code-Aware Chunking & Embeddings:** Chunk source code along symbol boundaries and generate 1024-dimensional embeddings via Ollama (`qwen3-embedding:0.6b`) stored in PostgreSQL `pgvector` (HNSW cosine index).
+- **Hybrid Retrieval (RRF) & Reranking:** Combine `pgvector` cosine similarity and symbol graph BFS using Reciprocal Rank Fusion plus deterministic heuristic reranking.
+- **LLM Reasoning & Citation Validation:** Grounded Q&A via Ollama (`qwen2.5-coder:7b`) with untrusted-code prompt boundaries and deterministic line-range citation verification (`path/to/file.py:10-25`).
+- **Interactive Web Workspace:** Next.js + TypeScript + Tailwind CSS + shadcn/ui workspace featuring Repository Ingestion & Switching, Monaco Code Explorer, React Flow Dependency Graph, Hybrid Reasoning, and Account Settings in light and dark themes.
 
-### Planned Capabilities (Phases 7–8)
+### Local Verification Benchmark (Small-Repository MVP Reference)
 
-- **Frontend:** Interactive web UI for repository exploration, visual dependency graphs, and conversational AI code reasoning.
-- **Evaluation:** Quantitative retrieval benchmarks, answer accuracy metrics, and citation precision evaluations.
+> *Measured locally on `https://github.com/keleshev/schema` (20 files, 169 chunks, 216 symbols) with local Ollama (`qwen3-embedding:0.6b` + `qwen2.5-coder:7b`) and PostgreSQL 19 + pgvector 1.0.0. These are local verification results, not general production SLAs.*
+
+- **Full ingestion (clone + parse + graph + 169 embeddings):** `9.57 s` (100% embedding coverage)
+- **Vector similarity search:** `195–199 ms`
+- **Hybrid RRF search:** `239–260 ms`
+- **LLM reasoning (`qwen2.5-coder:7b`):** `~27 s`
+
+### Known MVP Limitations
+
+- **Public GitHub repositories only:** Private repository cloning and non-GitHub hosts are not supported in the MVP.
+- **Supported languages:** AST symbol and static import analysis covers Python, JavaScript, and TypeScript; dynamic/runtime imports are not resolved.
+- **Synchronous ingestion:** Repository cloning and indexing run synchronously per request and are intended for small-to-medium repositories.
+- **Local Ollama dependency:** Semantic search and reasoning require a reachable Ollama instance with `qwen3-embedding:0.6b` and `qwen2.5-coder:7b`; if unavailable during ingestion, structural indexing still succeeds (`Structural only` status).
+- **GitHub-only account recovery:** Accounts created solely with GitHub OAuth cannot yet set an initial password or link Google until an email/password or Google method is present.
 
 ---
 
@@ -136,13 +142,12 @@ flowchart TD
 - **Embedding Model:** `qwen3-embedding:0.6b` (1024-dimensional dense vectors)
 - **Reasoning Model:** `qwen2.5-coder:7b` (code reasoning and synthesis)
 
-### Frontend *(Planned — Phase 7)*
-- **Next.js**
+### Frontend
+- **Next.js 16 (App Router) & React 19**
 - **TypeScript**
-- **Tailwind CSS**
-- **shadcn/ui**
+- **Tailwind CSS & shadcn/ui**
 - **Monaco Editor**
-- **React Flow**
+- **React Flow (`@xyflow/react`)**
 
 ### Tooling & Quality
 - **uv** — Fast Python package and environment manager
