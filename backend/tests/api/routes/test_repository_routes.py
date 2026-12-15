@@ -5,7 +5,7 @@ from uuid import UUID
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from pydantic import HttpUrl
+from pydantic import HttpUrl, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import get_current_user, get_db
@@ -269,3 +269,28 @@ async def test_list_repository_files_endpoint_not_found(
     response = await api_client.get(f"/api/v1/repositories/{repo_id}/files")
     assert response.status_code == 404
     assert response.json() == {"detail": "Repository not found."}
+
+
+@pytest.mark.parametrize(
+    "bad_url",
+    [
+        "http://127.0.0.1:8000/owner/repo",
+        "http://localhost:11434/owner/repo",
+        "http://169.254.169.254/latest/meta-data",
+        "http://10.0.0.1/internal/repo",
+        "https://user:secret@github.com/owner/repo",
+    ],
+)
+def test_repository_create_request_rejects_unsafe_urls(bad_url: str) -> None:
+    """Reject loopback, private/link-local IPs, and embedded credentials."""
+    with pytest.raises(ValidationError):
+        RepositoryCreateRequest(url=HttpUrl(bad_url))
+
+
+def test_repository_create_request_rejects_dash_branch() -> None:
+    """Reject branch names starting with '-' to prevent git option injection."""
+    with pytest.raises(ValidationError):
+        RepositoryCreateRequest(
+            url=HttpUrl("https://github.com/example/repo"),
+            branch="--upload-pack=evil",
+        )

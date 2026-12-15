@@ -131,6 +131,18 @@ async def client(db_session: AsyncSession) -> AsyncGenerator[AsyncClient]:
         app.dependency_overrides.clear()
 
 
+@pytest_asyncio.fixture(autouse=True)
+async def _close_shared_http_client() -> AsyncGenerator[None]:
+    """Close the shared httpx.AsyncClient before each test's event loop tears down."""
+    from app.api import dependencies
+
+    yield
+    client = dependencies._HTTP_CLIENT
+    if client is not None and not client.is_closed:
+        await client.aclose()
+    dependencies.set_http_client(None)
+
+
 @pytest_asyncio.fixture
 async def db_session(request: pytest.FixtureRequest) -> AsyncGenerator[AsyncSession]:
     """

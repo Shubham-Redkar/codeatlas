@@ -97,3 +97,19 @@ def test_discover_files_path_is_a_file(
 
     with pytest.raises(RepositoryPathError):
         discover_files(file_path)
+
+
+def test_discover_files_skips_symlinks(tmp_path: Path) -> None:
+    """Ignore symlinks inside repository so external files cannot be read."""
+    outside = tmp_path / "outside.txt"
+    outside.write_text("secret", encoding="utf-8")
+
+    repo_dir = tmp_path / "repo"
+    repo_dir.mkdir()
+    real_file = repo_dir / "app.py"
+    real_file.write_text("x = 1", encoding="utf-8")
+    symlink_file = repo_dir / "leak.py"
+    symlink_file.symlink_to(outside)
+
+    files = discover_files(repo_dir)
+    assert files == [real_file]
