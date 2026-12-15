@@ -577,15 +577,11 @@ export function DependencyGraph({
         <div className="flex items-center gap-2 font-medium text-foreground">
           <Info className="h-4.5 w-4.5 text-primary shrink-0" />
           <span className="text-sm md:text-base font-semibold">
-            Architecture Notice: Dependency Graph Scope
+            Static File Dependency Scope
           </span>
         </div>
         <p className="text-muted-foreground leading-relaxed pl-6 text-xs md:text-sm">
-          The current CodeAtlas backend provides verified file-level dependency analysis through{" "}
-          <code className="text-xs font-mono bg-background px-1.5 py-0.5 rounded border border-border">
-            GET /api/v1/repositories/files/{`{file_id}`}/dependencies
-          </code>
-          , but does not expose a repository-wide graph aggregation endpoint. You can inspect any indexed file UUID below to visualize its direct and transitive import relationships.
+          Visualizes file-level static import dependencies for supported languages (Python, JavaScript, and TypeScript). Select any indexed file below to inspect its direct and transitive local import relationships; dynamic or runtime imports are not included.
         </p>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pl-6 pt-1">
           <span className="text-xs md:text-sm text-muted-foreground">

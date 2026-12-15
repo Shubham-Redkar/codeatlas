@@ -290,7 +290,7 @@ export function CodeExplorer({
       {/* Main Professional IDE Workspace Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch min-h-[580px] lg:min-h-[620px]">
         {/* Left: Reserved File Explorer Panel */}
-        <div className="lg:col-span-4 xl:col-span-3 flex flex-col rounded-xl border border-border bg-card shadow-card overflow-hidden h-[420px] lg:h-auto min-h-[380px]">
+        <div className="lg:col-span-4 xl:col-span-3 flex flex-col rounded-xl border border-border bg-card shadow-card overflow-hidden h-[420px] lg:h-[620px] min-h-[380px]">
           {/* File Explorer Header */}
           <div className="p-3 border-b border-border/70 bg-muted/30 flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -320,7 +320,7 @@ export function CodeExplorer({
           {/* Notice: Complete file-tree streaming is forthcoming */}
           <div className="px-3 py-2 bg-muted/20 border-b border-border/40 text-[11px] text-muted-foreground leading-snug">
             <p>
-              Indexed repository files. Complete interactive file-tree streaming is forthcoming.
+              Browse indexed files in this repository.
             </p>
           </div>
 

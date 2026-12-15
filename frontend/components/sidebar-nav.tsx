@@ -459,7 +459,7 @@ export function SidebarNav({
             <Sparkles className="h-3.5 w-3.5 text-primary" />
             CodeAtlas Platform
           </span>
-          <span className="font-mono text-xs text-muted-foreground/80">Dev</span>
+          <span className="font-mono text-xs text-muted-foreground/80">v1.0</span>
         </div>
         <p className="text-xs text-muted-foreground/80 leading-relaxed">
           Vector search, dependency graphs, &amp; validated LLM reasoning.
