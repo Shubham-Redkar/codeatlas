@@ -21,7 +21,7 @@ import {
   Sparkles,
 } from "lucide-react";
 
-import { createRepository } from "@/lib/api";
+import { createRepository, listRepositories } from "@/lib/api";
 import { ApiClientError } from "@/lib/api/client";
 import type { RepositoryResponse } from "@/lib/types";
 import { validateBranchName, validateRepositoryUrl } from "@/lib/validation";
@@ -59,6 +59,36 @@ export function RepositoryIngestionForm({
   const [apiError, setApiError] = React.useState<string | null>(null);
   const [apiErrorCode, setApiErrorCode] = React.useState<string | null>(null);
   const [copiedId, setCopiedId] = React.useState(false);
+  const [repositories, setRepositories] = React.useState<RepositoryResponse[]>([]);
+  const [isLoadingRepos, setIsLoadingRepos] = React.useState(true);
+
+  const loadRepositories = React.useCallback(async () => {
+    try {
+      const list = await listRepositories();
+      setRepositories(list);
+    } catch {
+      // Non-fatal: ingestion form remains usable even if list fetch fails
+    } finally {
+      setIsLoadingRepos(false);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    let active = true;
+    listRepositories()
+      .then((list) => {
+        if (active) setRepositories(list);
+      })
+      .catch(() => {
+        // Non-fatal
+      })
+      .finally(() => {
+        if (active) setIsLoadingRepos(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const displayedRepo = activeRepository;
 
@@ -108,12 +138,15 @@ export function RepositoryIngestionForm({
       const result = await createRepository(payload);
       setUrl("");
       setBranch("");
+      void loadRepositories();
       if (onSuccess) {
         onSuccess(result);
       }
     } catch (err: unknown) {
       if (err instanceof ApiClientError) {
-        setApiError(err.message);
+        setApiError(
+          err.message.replace(/^Validation error:\s*(?:url:\s*)?(?:Value error,\s*)?/i, ""),
+        );
         setApiErrorCode(err.code || null);
       } else if (err instanceof Error) {
         setApiError(err.message);
@@ -224,6 +257,34 @@ export function RepositoryIngestionForm({
                   </Badge>
                 </div>
 
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 border-b border-border/60 pb-3">
+                  <span className="text-sm font-medium text-muted-foreground">
+                    Intelligence Status
+                  </span>
+                  {displayedRepo.embedding_status === "unavailable" ? (
+                    <Badge
+                      variant="outline"
+                      className="border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-xs w-fit"
+                    >
+                      Structural Only (Embeddings Unavailable)
+                    </Badge>
+                  ) : displayedRepo.embedding_status === "partial" ? (
+                    <Badge
+                      variant="outline"
+                      className="border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-xs w-fit"
+                    >
+                      Partial Embeddings ({displayedRepo.embedded_chunks ?? 0}/{displayedRepo.total_chunks ?? 0})
+                    </Badge>
+                  ) : (
+                    <Badge
+                      variant="outline"
+                      className="border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-xs w-fit"
+                    >
+                      Semantic &amp; Graph Ready
+                    </Badge>
+                  )}
+                </div>
+
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 pt-1">
                   <span className="text-sm font-medium text-muted-foreground">
                     Repository UUID
@@ -331,17 +392,17 @@ export function RepositoryIngestionForm({
                     className="text-sm font-medium text-foreground flex items-center justify-between"
                   >
                     <span>
-                      Repository Git URL <span className="text-destructive">*</span>
+                      Repository GitHub URL <span className="text-destructive">*</span>
                     </span>
                     <Badge variant="outline" className="text-xs h-5 font-mono">
-                      HTTP / HTTPS
+                      Public GitHub HTTPS
                     </Badge>
                   </label>
                   <Input
                     id="repository-url"
                     name="url"
                     type="url"
-                    placeholder="https://github.com/your-org/your-repository"
+                    placeholder="https://github.com/pallets/itsdangerous"
                     value={url}
                     onChange={handleUrlChange}
                     disabled={isSubmitting}
@@ -365,7 +426,7 @@ export function RepositoryIngestionForm({
                     </p>
                   ) : (
                     <p id="repo-url-hint" className="text-xs text-muted-foreground">
-                      Enter any publicly accessible Git repository URL.
+                      Enter a public GitHub repository URL (e.g. https://github.com/pallets/itsdangerous).
                     </p>
                   )}
                 </div>
@@ -460,6 +521,97 @@ export function RepositoryIngestionForm({
             </form>
           </Card>
         )}
+
+        {/* Imported Repositories List */}
+        <Card className="shadow-card">
+          <CardHeader className="pb-3 border-b border-border/60">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <CardTitle className="text-base font-semibold">
+                  Your Repositories
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  Select an indexed repository to explore files, dependencies, and reasoning.
+                </CardDescription>
+              </div>
+              <Badge variant="secondary" className="font-mono text-xs">
+                {repositories.length}
+              </Badge>
+            </div>
+          </CardHeader>
+          <CardContent className="pt-4">
+            {isLoadingRepos ? (
+              <div className="flex items-center gap-2 text-xs text-muted-foreground py-2">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <span>Loading repositories...</span>
+              </div>
+            ) : repositories.length === 0 ? (
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                No repositories imported yet. Enter a public GitHub repository URL above (for example,{" "}
+                <code className="font-mono text-foreground">https://github.com/pallets/itsdangerous</code>
+                ) to parse symbols, build its dependency graph, and generate semantic embeddings.
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {repositories.map((repo) => {
+                  const isActive = displayedRepo?.id === repo.id;
+                  return (
+                    <div
+                      key={repo.id}
+                      className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border p-3 transition-colors ${
+                        isActive
+                          ? "border-primary/40 bg-primary/5"
+                          : "border-border bg-muted/20 hover:bg-muted/40"
+                      }`}
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-semibold text-foreground truncate">
+                            {repo.name}
+                          </span>
+                          <span className="text-xs font-mono text-muted-foreground">
+                            {repo.branch}
+                          </span>
+                          <Badge variant="secondary" className="font-mono text-[11px] h-5">
+                            {repo.file_count} {repo.file_count === 1 ? "file" : "files"}
+                          </Badge>
+                          {repo.embedding_status === "unavailable" ? (
+                            <Badge
+                              variant="outline"
+                              className="border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-[11px] h-5"
+                            >
+                              Structural only
+                            </Badge>
+                          ) : repo.embedding_status === "partial" ? (
+                            <Badge
+                              variant="outline"
+                              className="border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-[11px] h-5"
+                            >
+                              Partial embeddings
+                            </Badge>
+                          ) : null}
+                        </div>
+                        <p className="text-xs font-mono text-muted-foreground truncate">
+                          {repo.url}
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        variant={isActive ? "secondary" : "outline"}
+                        size="sm"
+                        disabled={isActive}
+                        onClick={() => onSuccess?.(repo)}
+                        className="shrink-0 text-xs h-8"
+                      >
+                        {isActive ? "Active" : "Select"}
+                      </Button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </CardContent>
+        </Card>
       </div>
 
       {/* Right Column: Platform Architecture & Capabilities Onboarding Guide */}

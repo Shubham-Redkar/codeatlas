@@ -7,6 +7,8 @@ export interface RepositoryCreateRequest {
   branch?: string | null;
 }
 
+export type EmbeddingStatus = "completed" | "partial" | "unavailable";
+
 export interface RepositoryResponse {
   id: string;
   name: string;
@@ -14,6 +16,10 @@ export interface RepositoryResponse {
   branch: string;
   file_count: number;
   commit_sha?: string | null;
+  embedding_model?: string | null;
+  embedding_status?: EmbeddingStatus;
+  total_chunks?: number;
+  embedded_chunks?: number;
 }
 
 export interface RepositoryFileItem {

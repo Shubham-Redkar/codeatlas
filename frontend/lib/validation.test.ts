@@ -16,26 +16,32 @@ describe("Repository Validation", () => {
     assert(res.error?.includes("Please enter a valid URL"));
   });
 
-  it("rejects non-HTTP/HTTPS protocols", () => {
-    const res1 = validateRepositoryUrl("ftp://github.com/repo");
+  it("rejects non-HTTPS protocols", () => {
+    const res1 = validateRepositoryUrl("ftp://github.com/owner/repo");
     assert.strictEqual(res1.isValid, false);
-    assert.strictEqual(res1.error, "Repository URL must use HTTP or HTTPS protocol.");
+    assert(res1.error?.includes("HTTPS"));
 
-    const res2 = validateRepositoryUrl("ssh://git@github.com/repo");
+    const res2 = validateRepositoryUrl("ssh://git@github.com/owner/repo");
     assert.strictEqual(res2.isValid, false);
-    assert.strictEqual(res2.error, "Repository URL must use HTTP or HTTPS protocol.");
+    assert(res2.error?.includes("HTTPS"));
+
+    const res3 = validateRepositoryUrl("http://github.com/owner/repo");
+    assert.strictEqual(res3.isValid, false);
+    assert(res3.error?.includes("HTTPS"));
   });
 
-  it("rejects URLs without domain dot", () => {
-    const res = validateRepositoryUrl("https://localhost/repo");
-    assert.strictEqual(res.isValid, false);
-    assert.strictEqual(res.error, "Repository URL must include a valid host domain.");
+  it("rejects non-GitHub hosts, custom ports, credentials, and invalid paths", () => {
+    assert.strictEqual(validateRepositoryUrl("https://localhost/owner/repo").isValid, false);
+    assert.strictEqual(validateRepositoryUrl("https://gitlab.com/group/repo.git").isValid, false);
+    assert.strictEqual(validateRepositoryUrl("https://github.com:8443/owner/repo").isValid, false);
+    assert.strictEqual(validateRepositoryUrl("https://user:pass@github.com/owner/repo").isValid, false);
+    assert.strictEqual(validateRepositoryUrl("https://github.com/owner/repo?tab=readme").isValid, false);
+    assert.strictEqual(validateRepositoryUrl("https://github.com/owner").isValid, false);
   });
 
-  it("accepts valid HTTP and HTTPS Git URLs", () => {
+  it("accepts canonical public GitHub repository URLs", () => {
     assert.strictEqual(validateRepositoryUrl("https://github.com/owner/repo").isValid, true);
-    assert.strictEqual(validateRepositoryUrl("https://gitlab.com/group/repo.git").isValid, true);
-    assert.strictEqual(validateRepositoryUrl("http://example.com/org/repo").isValid, true);
+    assert.strictEqual(validateRepositoryUrl("https://github.com/owner/repo.git").isValid, true);
     assert.strictEqual(validateRepositoryUrl("  https://github.com/owner/repo  ").isValid, true);
   });
 

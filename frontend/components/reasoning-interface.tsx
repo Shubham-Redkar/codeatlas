@@ -290,6 +290,36 @@ export function ReasoningInterface({
           </CardHeader>
 
           <CardContent className="space-y-4 pt-4">
+            {activeRepository.embedding_status === "unavailable" && (
+              <div
+                role="status"
+                className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs space-y-1 text-amber-800 dark:text-amber-300"
+              >
+                <div className="flex items-center gap-2 font-semibold">
+                  <AlertTriangle className="h-4 w-4 shrink-0" />
+                  <span>Semantic embeddings are unavailable for this repository</span>
+                </div>
+                <p className="leading-relaxed pl-6">
+                  Structural indexing completed, but vector embeddings were not generated (embedding provider unavailable during ingestion). Code Explorer and Dependency Graph remain available; semantic retrieval requires embeddings.
+                </p>
+              </div>
+            )}
+
+            {activeRepository.embedding_status === "partial" && (
+              <div
+                role="status"
+                className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs space-y-1 text-amber-800 dark:text-amber-300"
+              >
+                <div className="flex items-center gap-2 font-semibold">
+                  <AlertTriangle className="h-4 w-4 shrink-0" />
+                  <span>Partial semantic embedding coverage</span>
+                </div>
+                <p className="leading-relaxed pl-6">
+                  Only {activeRepository.embedded_chunks ?? 0} of {activeRepository.total_chunks ?? 0} code chunks have vector embeddings. Retrieval results may be incomplete.
+                </p>
+              </div>
+            )}
+
             <div className="space-y-2">
               <label
                 htmlFor="query-input"
@@ -361,8 +391,7 @@ export function ReasoningInterface({
                   <span>Reasoning over codebase...</span>
                 </div>
                 <p className="text-muted-foreground leading-relaxed pl-6">
-                  CodeAtlas is retrieving semantic chunks via pgvector, expanding graph neighbors,
-                  and generating an evidence-backed answer through Ollama with deterministic citation validation.
+                  Retrieving semantic chunks, expanding symbol graph neighbors, and generating an evidence-backed answer via Ollama. Local model reasoning typically takes 15–30 seconds.
                 </p>
               </div>
             )}
