@@ -441,7 +441,11 @@ async def exchange_oauth_reauth_handoff(
             detail="Insufficient authentication assurance for this operation.",
         )
 
-    if purpose == "unlink_identity" and target == "google" and assurance == "google_fresh_reauth":
+    if (
+        purpose == "unlink_identity"
+        and target == "google"
+        and assurance in {"google_fresh_reauth", "google_session_reauth"}
+    ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Cannot use Google reauthentication to remove the Google identity.",
@@ -614,7 +618,9 @@ async def set_initial_password(
         expected_session_family=ctx.session_family,
         expected_purpose="set_password",
         expected_target=None,
-        required_assurances=frozenset({"password_verified", "google_fresh_reauth"}),
+        required_assurances=frozenset(
+            {"password_verified", "google_fresh_reauth", "google_session_reauth"}
+        ),
     )
 
     locked_user.hashed_password = hash_password(request.new_password)
@@ -933,7 +939,7 @@ async def unlink_user_identity(
     required_assurances = (
         frozenset({"password_verified"})
         if provider == "google"
-        else frozenset({"password_verified", "google_fresh_reauth"})
+        else frozenset({"password_verified", "google_fresh_reauth", "google_session_reauth"})
     )
 
     proof_payload = await validate_and_consume_reauth_proof(
@@ -947,7 +953,7 @@ async def unlink_user_identity(
     )
 
     assurance = str(proof_payload["assurance"])
-    if assurance == "google_fresh_reauth" and not any(
+    if assurance in {"google_fresh_reauth", "google_session_reauth"} and not any(
         i.provider == "google" and i.provider != provider for i in supported_identities
     ):
         raise HTTPException(
