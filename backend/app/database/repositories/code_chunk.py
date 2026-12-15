@@ -2,7 +2,7 @@ import math
 from collections.abc import Iterable
 from uuid import UUID
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...retrieval import CodeChunk as ParsedCodeChunk
@@ -230,3 +230,29 @@ async def reset_repository_embeddings(
         .values(embedding=None)
     )
     return result.rowcount  # type: ignore[return-value]
+
+
+async def get_repositories_embedding_stats(
+    session: AsyncSession | None,
+    repository_ids: Iterable[UUID],
+) -> dict[UUID, tuple[int, int]]:
+    """Return {repository_id: (total_chunks, embedded_chunks)} for the given repositories."""
+    repo_ids = list(repository_ids)
+    if session is None or not repo_ids:
+        return {}
+
+    stmt = (
+        select(
+            RepositoryFile.repository_id,
+            func.count(CodeChunkRecord.id),
+            func.count(CodeChunkRecord.embedding),
+        )
+        .join(CodeChunkRecord, CodeChunkRecord.repository_file_id == RepositoryFile.id)
+        .where(RepositoryFile.repository_id.in_(repo_ids))
+        .group_by(RepositoryFile.repository_id)
+    )
+    result = await session.execute(stmt)
+    return {
+        repo_id: (int(total_count), int(embedded_count))
+        for repo_id, total_count, embedded_count in result.all()
+    }

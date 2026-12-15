@@ -1,5 +1,5 @@
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 from uuid import UUID
 
 import pytest
@@ -44,6 +44,7 @@ async def test_create_repository_success(monkeypatch):
         branch="main",
     )
     session = AsyncMock(spec=AsyncSession)
+    session.execute = AsyncMock(return_value=MagicMock(all=MagicMock(return_value=[])))
 
     response = await repositories.create_repository(
         request=request,
@@ -78,6 +79,7 @@ async def test_create_repository_propagates_ingestion_error(monkeypatch):
         branch="main",
     )
     session = AsyncMock(spec=AsyncSession)
+    session.execute = AsyncMock(return_value=MagicMock(all=MagicMock(return_value=[])))
 
     with pytest.raises(
         RuntimeError,
@@ -166,6 +168,10 @@ async def test_create_repository_endpoint_success(
         "branch": "main",
         "file_count": 12,
         "commit_sha": None,
+        "embedding_model": None,
+        "embedding_status": "unavailable",
+        "total_chunks": 0,
+        "embedded_chunks": 0,
     }
 
     mock_ingest.assert_awaited_once()
@@ -279,10 +285,17 @@ async def test_list_repository_files_endpoint_not_found(
         "http://169.254.169.254/latest/meta-data",
         "http://10.0.0.1/internal/repo",
         "https://user:secret@github.com/owner/repo",
+        "http://github.com/owner/repo",
+        "https://gitlab.com/org/repo",
+        "https://github.com:8443/owner/repo",
+        "https://github.com/owner/repo?tab=readme",
+        "https://github.com/owner",
+        "https://github.com/owner/repo/tree/main",
+        "https://github.com/../repo",
     ],
 )
 def test_repository_create_request_rejects_unsafe_urls(bad_url: str) -> None:
-    """Reject loopback, private/link-local IPs, and embedded credentials."""
+    """Reject non-GitHub hosts, http scheme, custom ports, credentials, and invalid paths."""
     with pytest.raises(ValidationError):
         RepositoryCreateRequest(url=HttpUrl(bad_url))
 
@@ -294,3 +307,13 @@ def test_repository_create_request_rejects_dash_branch() -> None:
             url=HttpUrl("https://github.com/example/repo"),
             branch="--upload-pack=evil",
         )
+
+
+def test_compute_embedding_status_variants() -> None:
+    """Verify completed, partial, and unavailable embedding status mapping."""
+    assert repositories._compute_embedding_status("qwen3-embedding:0.6b", 10, 10) == "completed"
+    assert repositories._compute_embedding_status("qwen3-embedding:0.6b", 0, 0) == "completed"
+    assert repositories._compute_embedding_status(None, 0, 0) == "unavailable"
+    assert repositories._compute_embedding_status(None, 10, 0) == "unavailable"
+    assert repositories._compute_embedding_status(None, 10, 4) == "partial"
+    assert repositories._compute_embedding_status("qwen3-embedding:0.6b", 10, 4) == "partial"

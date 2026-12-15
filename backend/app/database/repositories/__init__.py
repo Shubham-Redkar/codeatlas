@@ -1,5 +1,6 @@
 from .code_chunk import (
     get_file_code_chunks,
+    get_repositories_embedding_stats,
     get_repository_code_chunks,
     get_repository_code_chunks_by_ids,
     get_unembedded_code_chunks,
@@ -63,6 +64,7 @@ __all__ = [
     "create_user_identity",
     "delete_repository_file",
     "get_file_code_chunks",
+    "get_repositories_embedding_stats",
     "get_file_dependencies",
     "get_file_dependents",
     "get_indexed_files",

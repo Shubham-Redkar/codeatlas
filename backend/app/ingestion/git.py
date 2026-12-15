@@ -40,7 +40,7 @@ async def clone_repository(
         "--no-recurse-submodules",
     ]
     if url.startswith(("http://", "https://")):
-        command.extend(["-c", "protocol.file.allow=never"])
+        command.extend(["-c", "protocol.file.allow=never", "-c", "http.followRedirects=false"])
 
     if branch is not None:
         command.extend(["--branch", branch])

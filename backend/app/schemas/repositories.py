@@ -1,8 +1,11 @@
-import ipaddress
+import re
+from typing import Literal
 from urllib.parse import urlparse
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
+
+_GITHUB_SEGMENT_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 
 
 class RepositoryCreateRequest(BaseModel):
@@ -40,25 +43,33 @@ class RepositoryCreateRequest(BaseModel):
     @classmethod
     def validate_safe_remote_url(cls, value: HttpUrl) -> HttpUrl:
         parsed = urlparse(str(value))
+        if parsed.scheme != "https":
+            raise ValueError("Repository URL must use https://github.com/<owner>/<repo>.")
         if parsed.username or parsed.password:
             raise ValueError("Repository URL must not contain embedded credentials.")
         hostname = (parsed.hostname or "").strip().lower()
-        if not hostname or hostname == "localhost" or hostname.endswith(".local"):
-            raise ValueError("Repository URL host is not allowed.")
-        try:
-            ip_obj = ipaddress.ip_address(hostname)
-            if (
-                ip_obj.is_private
-                or ip_obj.is_loopback
-                or ip_obj.is_link_local
-                or ip_obj.is_multicast
-                or ip_obj.is_reserved
-                or ip_obj.is_unspecified
-            ):
-                raise ValueError("Private or loopback repository URLs are not allowed.")
-        except ValueError as exc:
-            if "not allowed" in str(exc):
-                raise
+        if hostname != "github.com":
+            raise ValueError(
+                "Only public GitHub repository URLs "
+                "(https://github.com/<owner>/<repo>) are supported."
+            )
+        if parsed.port is not None:
+            raise ValueError("Repository URL must not specify a custom port.")
+        if parsed.query or parsed.fragment:
+            raise ValueError("Repository URL must not include query parameters or fragments.")
+        segments = [seg for seg in parsed.path.split("/") if seg]
+        if len(segments) != 2:
+            raise ValueError(
+                "Repository URL must be in the form https://github.com/<owner>/<repo>."
+            )
+        owner, repo = segments
+        if (
+            owner in {".", ".."}
+            or repo in {".", "..", ".git"}
+            or not _GITHUB_SEGMENT_RE.match(owner)
+            or not _GITHUB_SEGMENT_RE.match(repo)
+        ):
+            raise ValueError("Repository URL contains an invalid GitHub owner or repository name.")
         return value
 
     @field_validator("branch")
@@ -120,6 +131,29 @@ class RepositoryResponse(BaseModel):
         default=None,
         description="Exact commit SHA indexed for the repository.",
         examples=["c9d286c72c5bbde1cf8f14f33956e5f676dc8bc2"],
+    )
+
+    embedding_model: str | None = Field(
+        default=None,
+        description="Embedding model recorded when vector indexing completed.",
+        examples=["qwen3-embedding:0.6b"],
+    )
+
+    embedding_status: Literal["completed", "partial", "unavailable"] = Field(
+        default="unavailable",
+        description="Semantic embedding availability for this repository.",
+    )
+
+    total_chunks: int = Field(
+        default=0,
+        ge=0,
+        description="Total code chunks extracted during structural indexing.",
+    )
+
+    embedded_chunks: int = Field(
+        default=0,
+        ge=0,
+        description="Number of code chunks with persisted vector embeddings.",
     )
 
 

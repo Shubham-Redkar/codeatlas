@@ -1,3 +1,4 @@
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, status
@@ -5,6 +6,7 @@ from pydantic import HttpUrl
 
 from ...database.models import Repository, User
 from ...database.repositories import (
+    get_repositories_embedding_stats,
     get_repositories_for_user,
     get_repository,
     get_repository_files,
@@ -50,6 +52,45 @@ def _check_repository_access(
     return repository
 
 
+def _compute_embedding_status(
+    embedding_model: str | None,
+    total_chunks: int,
+    embedded_chunks: int,
+) -> Literal["completed", "partial", "unavailable"]:
+    if total_chunks == 0:
+        return "completed" if embedding_model is not None else "unavailable"
+    if embedded_chunks >= total_chunks and embedding_model is not None:
+        return "completed"
+    if embedded_chunks > 0:
+        return "partial"
+    return "unavailable"
+
+
+def _build_repository_response(
+    repository: Repository,
+    file_count: int,
+    stats: tuple[int, int],
+) -> RepositoryResponse:
+    total_chunks, embedded_chunks = stats
+    embedding_model = getattr(repository, "embedding_model", None)
+    return RepositoryResponse(
+        id=repository.id,
+        name=repository.name,
+        url=HttpUrl(repository.url),
+        branch=repository.branch,
+        file_count=file_count,
+        commit_sha=getattr(repository, "commit_sha", None),
+        embedding_model=embedding_model,
+        embedding_status=_compute_embedding_status(
+            embedding_model=embedding_model,
+            total_chunks=total_chunks,
+            embedded_chunks=embedded_chunks,
+        ),
+        total_chunks=total_chunks,
+        embedded_chunks=embedded_chunks,
+    )
+
+
 @router.post(
     "",
     response_model=RepositoryResponse,
@@ -67,14 +108,11 @@ async def create_repository(
         branch=request.branch,
         user_id=current_user.id,
     )
-
-    return RepositoryResponse(
-        id=repository.id,
-        name=repository.name,
-        url=HttpUrl(repository.url),
-        branch=repository.branch,
+    stats_map = await get_repositories_embedding_stats(session, [repository.id])
+    return _build_repository_response(
+        repository=repository,
         file_count=file_count,
-        commit_sha=getattr(repository, "commit_sha", None),
+        stats=stats_map.get(repository.id, (0, 0)),
     )
 
 
@@ -89,15 +127,13 @@ async def list_repositories(
 ) -> list[RepositoryResponse]:
     """List all repositories owned by the authenticated user."""
     repositories = await get_repositories_for_user(session=session, user_id=current_user.id)
+    stats_map = await get_repositories_embedding_stats(session, [repo.id for repo in repositories])
 
     return [
-        RepositoryResponse(
-            id=repo.id,
-            name=repo.name,
-            url=HttpUrl(repo.url),
-            branch=repo.branch,
+        _build_repository_response(
+            repository=repo,
             file_count=len(repo.files) if getattr(repo, "files", None) else 0,
-            commit_sha=getattr(repo, "commit_sha", None),
+            stats=stats_map.get(repo.id, (0, 0)),
         )
         for repo in repositories
     ]
