@@ -16,6 +16,17 @@ function CallbackContent() {
 
   const errorParam = searchParams.get("error");
   const detailParam = searchParams.get("detail");
+  const providerParam = searchParams.get("provider");
+
+  const providerLabel = React.useMemo(() => {
+    if (providerParam === "github" || errorParam?.startsWith("github_")) {
+      return "GitHub";
+    }
+    if (providerParam === "google" || errorParam?.startsWith("google_")) {
+      return "Google";
+    }
+    return null;
+  }, [providerParam, errorParam]);
 
   const initialError = React.useMemo(() => {
     if (!errorParam) return null;
@@ -116,7 +127,9 @@ function CallbackContent() {
               </div>
               <div className="space-y-1.5">
                 <h1 className="text-xl font-bold tracking-tight text-foreground font-heading">
-                  Completing Google Sign-In
+                  {providerLabel
+                    ? `Completing ${providerLabel} Sign-In`
+                    : "Completing Sign-In"}
                 </h1>
                 <p className="text-sm text-muted-foreground">
                   Validating your credentials and initializing your workspace...
@@ -130,7 +143,9 @@ function CallbackContent() {
                   Authentication issue
                 </h1>
                 <p className="text-sm text-muted-foreground">
-                  We could not complete your sign-in with Google.
+                  {providerLabel
+                    ? `We could not complete your sign-in with ${providerLabel}.`
+                    : "We could not complete your sign-in."}
                 </p>
               </div>
 
