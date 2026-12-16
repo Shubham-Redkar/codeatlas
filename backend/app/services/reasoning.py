@@ -106,6 +106,11 @@ async def answer_code_question(
 
     clean_query = query.strip()
     app_settings = settings or get_settings()
+    effective_max_context_chars = (
+        min(max_context_chars, app_settings.groq_max_context_chars)
+        if app_settings.ai_llm_provider == "groq"
+        else max_context_chars
+    )
 
     # 1. Hybrid Retrieval
     retrieval_results = await hybrid_search(
@@ -120,20 +125,28 @@ async def answer_code_question(
     # 2. Prompt Construction & Prompt-Included Result Identification
     prompt_results = get_prompt_included_results(
         results=retrieval_results,
-        max_context_chars=max_context_chars,
+        max_context_chars=effective_max_context_chars,
     )
     messages = build_chat_messages(
         query=clean_query,
         results=retrieval_results,
-        max_context_chars=max_context_chars,
+        max_context_chars=effective_max_context_chars,
     )
 
     # 3. LLM Generation
-    answer = await generate_chat_completion(
-        messages=messages,
-        settings=app_settings,
-        temperature=temperature,
-    )
+    if http_client is not None:
+        answer = await generate_chat_completion(
+            messages=messages,
+            settings=app_settings,
+            temperature=temperature,
+            http_client=http_client,
+        )
+    else:
+        answer = await generate_chat_completion(
+            messages=messages,
+            settings=app_settings,
+            temperature=temperature,
+        )
 
     # 4. Construct Response Contract & Validate Citations
     sources = [_to_retrieved_source(res) for res in retrieval_results]
