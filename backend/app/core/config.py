@@ -1,8 +1,9 @@
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlparse
 
-from pydantic import AliasChoices, Field
+from pydantic import AliasChoices, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -28,20 +29,108 @@ class Settings(BaseSettings):
 
     database_url: str
 
-    ollama_base_url: str
+    ai_embedding_provider: Literal["ollama", "gemini"] = Field(
+        default="ollama",
+        validation_alias=AliasChoices(
+            "ai_embedding_provider",
+            "AI_EMBEDDING_PROVIDER",
+        ),
+    )
+
+    ai_llm_provider: Literal["ollama", "groq"] = Field(
+        default="ollama",
+        validation_alias=AliasChoices(
+            "ai_llm_provider",
+            "AI_LLM_PROVIDER",
+        ),
+    )
+
+    ollama_base_url: str = "http://localhost:11434"
 
     ollama_embedding_model: str = Field(
+        default="qwen3-embedding:0.6b",
         validation_alias=AliasChoices(
             "ollama_embedding_model",
             "ollama_embedding_api_key",
-        )
+        ),
     )
 
     ollama_llm_model: str = Field(
+        default="qwen2.5-coder:7b",
         validation_alias=AliasChoices(
             "ollama_llm_model",
             "ollama_llm_api_key",
-        )
+        ),
+    )
+
+    gemini_api_key: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "gemini_api_key",
+            "GEMINI_API_KEY",
+        ),
+    )
+
+    gemini_embedding_model: str = Field(
+        default="gemini-embedding-001",
+        validation_alias=AliasChoices(
+            "gemini_embedding_model",
+            "GEMINI_EMBEDDING_MODEL",
+        ),
+    )
+
+    groq_api_key: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "groq_api_key",
+            "GROQ_API_KEY",
+        ),
+    )
+
+    groq_llm_model: str = Field(
+        default="openai/gpt-oss-20b",
+        validation_alias=AliasChoices(
+            "groq_llm_model",
+            "GROQ_LLM_MODEL",
+        ),
+    )
+
+    embedding_dimensions: int = Field(
+        default=1024,
+        validation_alias=AliasChoices(
+            "embedding_dimensions",
+            "EMBEDDING_DIMENSIONS",
+        ),
+    )
+
+    groq_max_output_tokens: int = Field(
+        default=1024,
+        ge=128,
+        le=8192,
+        validation_alias=AliasChoices(
+            "groq_max_output_tokens",
+            "GROQ_MAX_OUTPUT_TOKENS",
+        ),
+    )
+
+    groq_max_context_chars: int = Field(
+        default=12000,
+        ge=2000,
+        le=32000,
+        validation_alias=AliasChoices(
+            "groq_max_context_chars",
+            "GROQ_MAX_CONTEXT_CHARS",
+        ),
+    )
+
+    ai_request_timeout_seconds: float = Field(
+        default=60.0,
+        gt=0.0,
+        le=300.0,
+        validation_alias=AliasChoices(
+            "ai_request_timeout_seconds",
+            "AI_REQUEST_TIMEOUT_SECONDS",
+        ),
     )
 
     github_token: str | None = Field(
@@ -125,6 +214,39 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",
     )
+
+    @model_validator(mode="after")
+    def validate_ai_provider_configuration(self) -> "Settings":
+        if self.embedding_dimensions != 1024:
+            raise ValueError(
+                "embedding_dimensions must be 1024 to match pgvector schema, "
+                f"got {self.embedding_dimensions}."
+            )
+
+        if self.ai_embedding_provider == "gemini":
+            if not self.gemini_api_key or not self.gemini_api_key.strip():
+                raise ValueError("GEMINI_API_KEY is required when AI_EMBEDDING_PROVIDER=gemini.")
+            if not self.gemini_embedding_model.strip():
+                raise ValueError("GEMINI_EMBEDDING_MODEL must not be empty.")
+
+        if self.ai_llm_provider == "groq":
+            if not self.groq_api_key or not self.groq_api_key.strip():
+                raise ValueError("GROQ_API_KEY is required when AI_LLM_PROVIDER=groq.")
+            if not self.groq_llm_model.strip():
+                raise ValueError("GROQ_LLM_MODEL must not be empty.")
+
+        if self.environment == "production" and (
+            self.ai_embedding_provider == "ollama" or self.ai_llm_provider == "ollama"
+        ):
+            parsed = urlparse(self.ollama_base_url)
+            host = (parsed.hostname or "").strip().lower()
+            if host in {"", "localhost", "127.0.0.1", "::1"}:
+                raise ValueError(
+                    "Production environment cannot use a localhost Ollama URL. "
+                    "Configure hosted AI providers (gemini/groq) or a private-network Ollama host."
+                )
+
+        return self
 
 
 @lru_cache
