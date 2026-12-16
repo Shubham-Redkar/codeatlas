@@ -5,9 +5,10 @@ import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.config import Settings, get_settings
+from ..core.exceptions import EmbeddingResponseError
 from ..database.models import CodeChunkRecord
-from ..database.repositories import search_similar_code_chunks
-from ..retrieval import embed_chunks
+from ..database.repositories import get_repository, search_similar_code_chunks
+from ..retrieval import embed_chunks, get_embedding_identity
 from .graph_search import GraphSearchResult, search_related_code_chunks
 
 
@@ -145,8 +146,23 @@ async def hybrid_search(
     clean_query = query.strip()
     app_settings = settings or get_settings()
 
+    repository = await get_repository(session, repository_id)
+    if repository is not None and repository.embedding_model is not None:
+        expected_identity = get_embedding_identity(app_settings)
+        if repository.embedding_model != expected_identity:
+            raise EmbeddingResponseError(
+                f"Repository embeddings ({repository.embedding_model}) are incompatible with "
+                f"active embedding configuration ({expected_identity}). "
+                "Reindex the repository before running semantic retrieval."
+            )
+
     # 1. Generate query embedding
-    embeddings = await embed_chunks([clean_query], app_settings, http_client=http_client)
+    embeddings = await embed_chunks(
+        [clean_query],
+        app_settings,
+        http_client=http_client,
+        task_type="RETRIEVAL_QUERY",
+    )
     query_embedding = embeddings[0]
 
     # 2. Vector similarity search

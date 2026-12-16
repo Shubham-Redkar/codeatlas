@@ -39,7 +39,7 @@ from ..parser import (
     extract_symbols,
     parse_source,
 )
-from ..retrieval import chunk_source, embed_chunks
+from ..retrieval import chunk_source, embed_chunks, get_embedding_identity
 
 logger = logging.getLogger(__name__)
 
@@ -328,7 +328,7 @@ async def index_repository(
     # next operation.
     # ---------------------------------------------------------------------------
     app_settings = settings or get_settings()
-    current_model = app_settings.ollama_embedding_model
+    current_model = get_embedding_identity(app_settings)
 
     try:
         # 1. Model consistency check: if the repository was previously embedded
