@@ -36,3 +36,10 @@ A deployed backend **cannot** assume `localhost:11434` hosts `qwen3-embedding:0.
 ## 6. Dependency Management (`backend/uv.lock`)
 - `Makefile` and `README.md` standardize on `uv` (`uv sync`, `uv run`).
 - `backend/uv.lock` is tracked in Git and currently has uncommitted lockfile updates (59 insertions, 2 deletions) from `pyproject.toml` dependency additions. Committing an up-to-date `uv.lock` is recommended for reproducible container builds (`uv sync --frozen`).
+
+## 7. Zero-Cost Production Container & Resource Safeguards (Task 4T.2B)
+- **Container Image (`backend/Dockerfile`):** Multi-stage `python:3.13-slim` + `uv:0.6` (`uv sync --frozen --no-dev --no-install-project`), non-root `codeatlas` user, single Uvicorn worker (`--workers 1`), verified at `72.38 MiB` RSS under a `512 MiB` / `0.5 CPU` Docker memory limit.
+- **Database Pool Sizing:** `db_pool_size=3`, `db_max_overflow=2`, `db_pool_timeout_seconds=10.0`, `db_pool_recycle_seconds=300`, `db_connect_timeout_seconds=10.0` for Neon Free + single-worker Render Free.
+- **Repository & Memory Bounds:** `max_repositories_per_user=3`, `max_repository_files=100`, `max_repository_chunks=100`, `max_repository_embedding_tokens=20000`, `max_repository_file_bytes=262144`, `max_repository_total_bytes=2097152`, `max_clone_disk_bytes=52428800`, `git_clone_timeout_seconds=45`, `max_request_body_bytes=1048576`, and `argon2_max_concurrency=2`.
+- **CORS & Health Readiness:** `localhost:3000` / `127.0.0.1:3000` origins are excluded when `ENVIRONMENT=production`. `/health/ready` verifies both database connectivity and active settings validation.
+- **Backup Restoration Note:** On local PostgreSQL where the `codeatlas` role is non-superuser, `CREATE EXTENSION IF NOT EXISTS vector` in a brand-new database requires a superuser role; on Neon Free, `CREATE EXTENSION vector` is supported by Neon's managed database owner role.
