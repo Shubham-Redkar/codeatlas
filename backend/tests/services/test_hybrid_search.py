@@ -464,6 +464,7 @@ async def test_hybrid_search_postgres_integration(
         name="HybridRepo",
         url="https://github.com/example/hybrid.git",
         branch="main",
+        embedding_model="qwen3-embedding:0.6b",
     )
     db_session.add(repository)
     await db_session.flush()

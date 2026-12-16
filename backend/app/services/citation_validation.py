@@ -65,6 +65,25 @@ _CITATION_PATTERN = re.compile(
     re.VERBOSE,
 )
 
+# Parenthesized citation style often emitted by hosted models, e.g.:
+# `schema/__init__.py` (lines 437-600) or schema/__init__.py (line 437)
+_PAREN_CITATION_PATTERN = re.compile(
+    r"""
+    (?<![a-zA-Z0-9_])
+    (?P<backtick>`?)
+    (?P<path>
+        [a-zA-Z0-9_.-]+(?:/[a-zA-Z0-9_.-]+)*
+        \.[a-zA-Z0-9]+
+    )
+    (?P=backtick)
+    \s*\(\s*lines?\s+
+    (?P<start>\d+)
+    (?:\s*[-–—]\s*(?P<end>\d+))?
+    \s*\)
+    """,
+    re.VERBOSE | re.IGNORECASE,
+)
+
 
 def extract_and_validate_citations(
     answer: str,
@@ -83,8 +102,21 @@ def extract_and_validate_citations(
         return []
 
     citations: list[ValidatedCitation] = []
+    matches = sorted(
+        [
+            *_CITATION_PATTERN.finditer(answer),
+            *_PAREN_CITATION_PATTERN.finditer(answer),
+        ],
+        key=lambda m: (m.start(), m.end()),
+    )
 
-    for match in _CITATION_PATTERN.finditer(answer):
+    seen_spans: list[tuple[int, int]] = []
+    for match in matches:
+        span = (match.start(), match.end())
+        if any(not (span[1] <= s[0] or span[0] >= s[1]) for s in seen_spans):
+            continue
+        seen_spans.append(span)
+
         # Discard matches that are part of a URL scheme (e.g. http://... or https://...)
         prefix = answer[: match.start()]
         preceding_word = prefix.split()[-1] if prefix.split() else ""

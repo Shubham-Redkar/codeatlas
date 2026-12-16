@@ -13,8 +13,11 @@ from app.api.dependencies import get_db
 from app.core.config import get_settings
 from app.main import app
 
-os.environ.setdefault("AI_EMBEDDING_PROVIDER", "ollama")
-os.environ.setdefault("AI_LLM_PROVIDER", "ollama")
+if os.environ.get("CODEATLAS_ALLOW_LIVE_AI_TESTS") != "1":
+    os.environ["AI_EMBEDDING_PROVIDER"] = "ollama"
+    os.environ["AI_LLM_PROVIDER"] = "ollama"
+    os.environ.pop("GEMINI_API_KEY", None)
+    os.environ.pop("GROQ_API_KEY", None)
 get_settings.cache_clear()
 
 _DB_AVAILABLE_CACHE: tuple[bool, str] | None = None
