@@ -1,4 +1,5 @@
 import logging
+import time
 from pathlib import Path
 from uuid import UUID
 
@@ -355,6 +356,11 @@ async def index_repository(
 
         client = http_client or get_http_client()
         PAGE_SIZE = 32  # Fetch and embed one page at a time for bounded memory
+        embedding_deadline = (
+            time.monotonic() + app_settings.hosted_ingestion_deadline_seconds
+            if app_settings.ai_embedding_provider == "gemini"
+            else None
+        )
 
         # Keyset cursor: (last_file_path, last_start_byte, last_id)
         cursor: tuple[str, int, UUID] | None = None
@@ -377,14 +383,23 @@ async def index_repository(
             last = page[-1]
             cursor = (last.file_path, last.start_byte, last.id)
 
-            # --- Embedding phase: call Ollama with NO open DB transaction ---
+            # --- Embedding phase: call AI provider with NO open DB transaction ---
             batch_contents = [record.content for record in page]
-            batch_vectors = await embed_chunks(
-                contents=batch_contents,
-                settings=app_settings,
-                http_client=client,
-                batch_size=PAGE_SIZE,
-            )
+            if embedding_deadline is not None:
+                batch_vectors = await embed_chunks(
+                    contents=batch_contents,
+                    settings=app_settings,
+                    http_client=client,
+                    batch_size=PAGE_SIZE,
+                    deadline_monotonic=embedding_deadline,
+                )
+            else:
+                batch_vectors = await embed_chunks(
+                    contents=batch_contents,
+                    settings=app_settings,
+                    http_client=client,
+                    batch_size=PAGE_SIZE,
+                )
 
             # --- Write phase: persist embeddings in a short transaction ---
             async with session.begin():

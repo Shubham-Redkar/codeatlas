@@ -123,6 +123,7 @@ async def hybrid_search(
     rerank: bool = True,
     settings: Settings | None = None,
     http_client: httpx.AsyncClient | None = None,
+    deadline_monotonic: float | None = None,
 ) -> list[HybridSearchResult]:
     """Execute hybrid code retrieval combining vector similarity and graph relationships."""
     if not query or not query.strip():
@@ -157,12 +158,21 @@ async def hybrid_search(
             )
 
     # 1. Generate query embedding
-    embeddings = await embed_chunks(
-        [clean_query],
-        app_settings,
-        http_client=http_client,
-        task_type="RETRIEVAL_QUERY",
-    )
+    if deadline_monotonic is not None:
+        embeddings = await embed_chunks(
+            [clean_query],
+            app_settings,
+            http_client=http_client,
+            task_type="RETRIEVAL_QUERY",
+            deadline_monotonic=deadline_monotonic,
+        )
+    else:
+        embeddings = await embed_chunks(
+            [clean_query],
+            app_settings,
+            http_client=http_client,
+            task_type="RETRIEVAL_QUERY",
+        )
     query_embedding = embeddings[0]
 
     # 2. Vector similarity search

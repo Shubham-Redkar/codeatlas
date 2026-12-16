@@ -1,5 +1,6 @@
 import asyncio
 import math
+import time
 from typing import Literal
 
 import httpx
@@ -131,11 +132,18 @@ async def _embed_batch_gemini(
     settings: Settings,
     client: httpx.AsyncClient,
     task_type: EmbeddingTaskType,
+    deadline_monotonic: float | None = None,
 ) -> list[list[float]]:
     """Generate L2-normalized 1024-dim embeddings via Gemini batchEmbedContents."""
     api_key = (settings.gemini_api_key or "").strip()
     if not api_key:
         raise EmbeddingResponseError("Gemini API key is not configured.")
+
+    effective_deadline = (
+        deadline_monotonic
+        if deadline_monotonic is not None
+        else time.monotonic() + settings.ai_request_timeout_seconds
+    )
 
     model_name = settings.gemini_embedding_model.strip()
     url = f"{GEMINI_API_BASE}/{model_name}:batchEmbedContents"
@@ -157,33 +165,42 @@ async def _embed_batch_gemini(
 
     response: httpx.Response | None = None
     for attempt in range(MAX_RETRIES + 1):
+        remaining = effective_deadline - time.monotonic()
+        if remaining <= 0.0:
+            raise EmbeddingTimeoutError("Gemini embedding operation exceeded its deadline.")
+
+        request_timeout = min(settings.ai_request_timeout_seconds, remaining)
         try:
             response = await client.post(
                 url,
                 json=payload,
                 headers=headers,
-                timeout=settings.ai_request_timeout_seconds,
+                timeout=request_timeout,
             )
             response.raise_for_status()
             break
         except (httpx.ConnectTimeout, httpx.ReadTimeout, httpx.ConnectError) as exc:
-            if attempt < MAX_RETRIES:
-                await asyncio.sleep(RETRY_BACKOFF_FACTOR * (2**attempt))
+            remaining_after = effective_deadline - time.monotonic()
+            delay = RETRY_BACKOFF_FACTOR * (2**attempt)
+            if attempt < MAX_RETRIES and remaining_after > delay + 0.5:
+                await asyncio.sleep(delay)
                 continue
-            if isinstance(exc, httpx.TimeoutException):
+            if isinstance(exc, httpx.TimeoutException) or remaining_after <= 0.0:
                 raise EmbeddingTimeoutError("Gemini embedding request timed out.") from exc
             raise EmbeddingConnectionError("Could not connect to Gemini embedding API.") from exc
         except httpx.HTTPStatusError as exc:
             status_code = exc.response.status_code
             body_text = exc.response.text or ""
+            remaining_after = effective_deadline - time.monotonic()
+            delay = _parse_retry_after_seconds(exc.response)
+            if delay is None:
+                delay = RETRY_BACKOFF_FACTOR * (2**attempt)
             if (
                 not _is_permanent_http_error(status_code, body_text)
                 and status_code in (429, 502, 503, 504)
                 and attempt < MAX_RETRIES
+                and remaining_after > delay + 0.5
             ):
-                delay = _parse_retry_after_seconds(exc.response)
-                if delay is None:
-                    delay = RETRY_BACKOFF_FACTOR * (2**attempt)
                 await asyncio.sleep(delay)
                 continue
             if status_code in (401, 403):
@@ -235,6 +252,7 @@ async def _embed_batch(
     settings: Settings,
     client: httpx.AsyncClient,
     task_type: EmbeddingTaskType = "RETRIEVAL_DOCUMENT",
+    deadline_monotonic: float | None = None,
 ) -> list[list[float]]:
     if settings.ai_embedding_provider == "gemini":
         return await _embed_batch_gemini(
@@ -242,6 +260,7 @@ async def _embed_batch(
             settings=settings,
             client=client,
             task_type=task_type,
+            deadline_monotonic=deadline_monotonic,
         )
     return await _embed_batch_ollama(batch=batch, settings=settings, client=client)
 
@@ -252,6 +271,7 @@ async def embed_chunks(
     http_client: httpx.AsyncClient | None = None,
     batch_size: int = DEFAULT_BATCH_SIZE,
     task_type: EmbeddingTaskType = "RETRIEVAL_DOCUMENT",
+    deadline_monotonic: float | None = None,
 ) -> list[list[float]]:
     """Generate embeddings for source-code strings using the configured provider."""
     if not contents:
@@ -262,6 +282,10 @@ async def embed_chunks(
     if settings.ai_embedding_provider == "gemini":
         effective_batch_size = min(effective_batch_size, GEMINI_MAX_BATCH_SIZE)
 
+    effective_deadline = deadline_monotonic
+    if settings.ai_embedding_provider == "gemini" and effective_deadline is None:
+        effective_deadline = time.monotonic() + settings.ai_request_timeout_seconds
+
     all_embeddings: list[list[float]] = []
     for i in range(0, len(contents), effective_batch_size):
         batch = contents[i : i + effective_batch_size]
@@ -270,6 +294,7 @@ async def embed_chunks(
             settings=settings,
             client=client,
             task_type=task_type,
+            deadline_monotonic=effective_deadline,
         )
         all_embeddings.extend(batch_embeddings)
 
@@ -280,6 +305,7 @@ async def embed_query(
     query: str,
     settings: Settings,
     http_client: httpx.AsyncClient | None = None,
+    deadline_monotonic: float | None = None,
 ) -> list[float]:
     """Generate a single query embedding using RETRIEVAL_QUERY task semantics."""
     vectors = await embed_chunks(
@@ -288,5 +314,6 @@ async def embed_query(
         http_client=http_client,
         batch_size=1,
         task_type="RETRIEVAL_QUERY",
+        deadline_monotonic=deadline_monotonic,
     )
     return vectors[0]

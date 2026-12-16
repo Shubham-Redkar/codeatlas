@@ -1,3 +1,4 @@
+import time
 from dataclasses import dataclass, field
 from uuid import UUID
 
@@ -111,16 +112,34 @@ async def answer_code_question(
         if app_settings.ai_llm_provider == "groq"
         else max_context_chars
     )
+    reasoning_deadline = (
+        time.monotonic() + app_settings.hosted_reasoning_deadline_seconds
+        if (
+            app_settings.ai_llm_provider == "groq" or app_settings.ai_embedding_provider == "gemini"
+        )
+        else None
+    )
 
     # 1. Hybrid Retrieval
-    retrieval_results = await hybrid_search(
-        session=session,
-        repository_id=repository_id,
-        query=clean_query,
-        limit=limit,
-        settings=app_settings,
-        http_client=http_client,
-    )
+    if reasoning_deadline is not None:
+        retrieval_results = await hybrid_search(
+            session=session,
+            repository_id=repository_id,
+            query=clean_query,
+            limit=limit,
+            settings=app_settings,
+            http_client=http_client,
+            deadline_monotonic=reasoning_deadline,
+        )
+    else:
+        retrieval_results = await hybrid_search(
+            session=session,
+            repository_id=repository_id,
+            query=clean_query,
+            limit=limit,
+            settings=app_settings,
+            http_client=http_client,
+        )
 
     # 2. Prompt Construction & Prompt-Included Result Identification
     prompt_results = get_prompt_included_results(
@@ -134,7 +153,15 @@ async def answer_code_question(
     )
 
     # 3. LLM Generation
-    if http_client is not None:
+    if reasoning_deadline is not None:
+        answer = await generate_chat_completion(
+            messages=messages,
+            settings=app_settings,
+            temperature=temperature,
+            http_client=http_client,
+            deadline_monotonic=reasoning_deadline,
+        )
+    elif http_client is not None:
         answer = await generate_chat_completion(
             messages=messages,
             settings=app_settings,

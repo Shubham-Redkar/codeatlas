@@ -1,5 +1,6 @@
 import asyncio
 import math
+import time
 from typing import Any
 
 import httpx
@@ -109,10 +110,17 @@ async def _generate_groq(
     settings: Settings,
     temperature: float,
     http_client: httpx.AsyncClient | None = None,
+    deadline_monotonic: float | None = None,
 ) -> str:
     api_key = (settings.groq_api_key or "").strip()
     if not api_key:
         raise LLMResponseError("Groq API key is not configured.")
+
+    effective_deadline = (
+        deadline_monotonic
+        if deadline_monotonic is not None
+        else time.monotonic() + settings.ai_request_timeout_seconds
+    )
 
     headers = {
         "Authorization": f"Bearer {api_key}",
@@ -126,15 +134,20 @@ async def _generate_groq(
         "reasoning_effort": "low",
         "include_reasoning": False,
     }
-    timeout = httpx.Timeout(
-        connect=5.0,
-        read=settings.ai_request_timeout_seconds,
-        write=10.0,
-        pool=5.0,
-    )
 
     response: httpx.Response | None = None
     for attempt in range(MAX_RETRIES + 1):
+        remaining = effective_deadline - time.monotonic()
+        if remaining <= 0.0:
+            raise LLMTimeoutError("Groq reasoning operation exceeded its deadline.")
+
+        read_timeout = min(settings.ai_request_timeout_seconds, remaining)
+        timeout = httpx.Timeout(
+            connect=min(5.0, remaining),
+            read=read_timeout,
+            write=min(10.0, remaining),
+            pool=min(5.0, remaining),
+        )
         try:
             if http_client is not None:
                 response = await http_client.post(
@@ -154,23 +167,27 @@ async def _generate_groq(
                     response.raise_for_status()
             break
         except (httpx.ConnectTimeout, httpx.ReadTimeout, httpx.ConnectError) as exc:
-            if attempt < MAX_RETRIES:
-                await asyncio.sleep(RETRY_BACKOFF_FACTOR * (2**attempt))
+            remaining_after = effective_deadline - time.monotonic()
+            delay = RETRY_BACKOFF_FACTOR * (2**attempt)
+            if attempt < MAX_RETRIES and remaining_after > delay + 0.5:
+                await asyncio.sleep(delay)
                 continue
-            if isinstance(exc, httpx.TimeoutException):
+            if isinstance(exc, httpx.TimeoutException) or remaining_after <= 0.0:
                 raise LLMTimeoutError("Groq reasoning request timed out.") from exc
             raise LLMConnectionError("Could not connect to Groq reasoning API.") from exc
         except httpx.HTTPStatusError as exc:
             status_code = exc.response.status_code
             body_text = exc.response.text or ""
+            remaining_after = effective_deadline - time.monotonic()
+            delay = _parse_retry_after_seconds(exc.response)
+            if delay is None:
+                delay = RETRY_BACKOFF_FACTOR * (2**attempt)
             if (
                 not _is_permanent_http_error(status_code, body_text)
                 and status_code in (429, 502, 503, 504)
                 and attempt < MAX_RETRIES
+                and remaining_after > delay + 0.5
             ):
-                delay = _parse_retry_after_seconds(exc.response)
-                if delay is None:
-                    delay = RETRY_BACKOFF_FACTOR * (2**attempt)
                 await asyncio.sleep(delay)
                 continue
             if status_code in (401, 403):
@@ -215,6 +232,7 @@ async def generate_chat_completion(
     settings: Settings,
     temperature: float = 0.0,
     http_client: httpx.AsyncClient | None = None,
+    deadline_monotonic: float | None = None,
 ) -> str:
     """Generate a chat completion using the configured LLM provider (Ollama or Groq)."""
     if not messages:
@@ -236,6 +254,7 @@ async def generate_chat_completion(
             settings=settings,
             temperature=temperature,
             http_client=http_client,
+            deadline_monotonic=deadline_monotonic,
         )
 
     return await _generate_ollama(

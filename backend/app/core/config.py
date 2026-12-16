@@ -133,6 +133,26 @@ class Settings(BaseSettings):
         ),
     )
 
+    hosted_ingestion_deadline_seconds: float = Field(
+        default=90.0,
+        gt=0.0,
+        le=300.0,
+        validation_alias=AliasChoices(
+            "hosted_ingestion_deadline_seconds",
+            "HOSTED_INGESTION_DEADLINE_SECONDS",
+        ),
+    )
+
+    hosted_reasoning_deadline_seconds: float = Field(
+        default=60.0,
+        gt=0.0,
+        le=300.0,
+        validation_alias=AliasChoices(
+            "hosted_reasoning_deadline_seconds",
+            "HOSTED_REASONING_DEADLINE_SECONDS",
+        ),
+    )
+
     github_token: str | None = Field(
         default=None,
         validation_alias=AliasChoices(
