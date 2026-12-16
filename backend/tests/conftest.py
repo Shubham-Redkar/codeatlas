@@ -13,6 +13,10 @@ from app.api.dependencies import get_db
 from app.core.config import get_settings
 from app.main import app
 
+os.environ.setdefault("AI_EMBEDDING_PROVIDER", "ollama")
+os.environ.setdefault("AI_LLM_PROVIDER", "ollama")
+get_settings.cache_clear()
+
 _DB_AVAILABLE_CACHE: tuple[bool, str] | None = None
 
 ALLOWED_TEST_DATABASES: frozenset[str] = frozenset({"codeatlas_test"})

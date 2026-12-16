@@ -7,6 +7,7 @@ from app.retrieval.embedding import get_embedding_identity
 
 def _base_kwargs() -> dict[str, object]:
     return {
+        "_env_file": None,
         "app_name": "CodeAtlas Test",
         "environment": "testing",
         "log_level": "INFO",

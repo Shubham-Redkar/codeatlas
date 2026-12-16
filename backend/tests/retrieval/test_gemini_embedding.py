@@ -139,3 +139,38 @@ async def test_gemini_rejects_bad_dimensions_zero_norm_and_timeout() -> None:
     client.post = AsyncMock(side_effect=httpx.ReadTimeout("timed out"))
     with pytest.raises(EmbeddingTimeoutError):
         await embed_chunks(["hello"], settings, http_client=client)
+
+
+@pytest.mark.asyncio
+async def test_gemini_deadline_skips_retry_when_budget_exhausted() -> None:
+    import time
+
+    settings = _gemini_settings()
+    req = httpx.Request("POST", "https://generativelanguage.googleapis.com/v1beta/models/x")
+    resp_503 = httpx.Response(503, request=req, text="unavailable")
+    client = MagicMock(spec=httpx.AsyncClient)
+    client.post = AsyncMock(
+        side_effect=httpx.HTTPStatusError("503", request=req, response=resp_503)
+    )
+
+    # Remaining budget < retry delay (0.5s) -> must NOT retry
+    with pytest.raises(EmbeddingResponseError, match="HTTP 503"):
+        await embed_chunks(
+            ["hello"],
+            settings,
+            http_client=client,
+            deadline_monotonic=time.monotonic() + 0.2,
+        )
+    assert client.post.await_count == 1
+
+    # Already expired deadline -> raises EmbeddingTimeoutError before any HTTP call
+    client2 = MagicMock(spec=httpx.AsyncClient)
+    client2.post = AsyncMock()
+    with pytest.raises(EmbeddingTimeoutError, match="deadline"):
+        await embed_chunks(
+            ["hello"],
+            settings,
+            http_client=client2,
+            deadline_monotonic=time.monotonic() - 0.1,
+        )
+    client2.post.assert_not_awaited()

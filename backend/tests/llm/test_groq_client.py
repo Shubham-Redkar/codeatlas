@@ -126,3 +126,36 @@ async def test_groq_rate_limit_and_timeout_and_empty_content() -> None:
             settings=settings,
             http_client=client,
         )
+
+
+@pytest.mark.asyncio
+async def test_groq_deadline_skips_retry_and_expired_deadline_fails_fast() -> None:
+    import time
+
+    settings = _groq_settings()
+    req = httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions")
+    resp_503 = httpx.Response(503, request=req, text="unavailable")
+    client = MagicMock(spec=httpx.AsyncClient)
+    client.post = AsyncMock(
+        side_effect=httpx.HTTPStatusError("503", request=req, response=resp_503)
+    )
+
+    with pytest.raises(LLMResponseError, match="HTTP 503"):
+        await generate_chat_completion(
+            messages=[{"role": "user", "content": "hi"}],
+            settings=settings,
+            http_client=client,
+            deadline_monotonic=time.monotonic() + 0.2,
+        )
+    assert client.post.await_count == 1
+
+    client2 = MagicMock(spec=httpx.AsyncClient)
+    client2.post = AsyncMock()
+    with pytest.raises(LLMTimeoutError, match="deadline"):
+        await generate_chat_completion(
+            messages=[{"role": "user", "content": "hi"}],
+            settings=settings,
+            http_client=client2,
+            deadline_monotonic=time.monotonic() - 0.1,
+        )
+    client2.post.assert_not_awaited()

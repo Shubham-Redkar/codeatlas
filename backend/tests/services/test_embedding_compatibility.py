@@ -55,3 +55,51 @@ async def test_hybrid_search_rejects_incompatible_embedding_provider(
 
     mock_embed.assert_not_awaited()
     mock_vec.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_index_repository_partial_failure_leaves_embedding_model_none(
+    db_session: AsyncSession,
+    tmp_path,
+) -> None:
+    from unittest.mock import patch
+
+    from app.services.indexing import index_repository
+
+    repo = Repository(
+        id=uuid4(),
+        name="partial-repo",
+        url="https://github.com/example/partial-repo",
+        branch="main",
+        embedding_model="qwen3-embedding:0.6b",
+    )
+    db_session.add(repo)
+    await db_session.commit()
+
+    src_dir = tmp_path / "src"
+    src_dir.mkdir()
+    (src_dir / "mod.py").write_text("def hello():\n    return 'world'\n", encoding="utf-8")
+
+    gemini_settings = Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        app_name="CodeAtlas Test",
+        environment="testing",
+        log_level="INFO",
+        database_url="postgresql+asyncpg://user:pass@localhost:5432/test",
+        ai_embedding_provider="gemini",
+        gemini_api_key="test-gemini-key",
+    )
+
+    with patch(
+        "app.services.indexing.embed_chunks",
+        AsyncMock(side_effect=EmbeddingResponseError("simulated batch failure")),
+    ):
+        await index_repository(
+            session=db_session,
+            repository=repo,
+            repository_path=tmp_path,
+            settings=gemini_settings,
+        )
+
+    await db_session.refresh(repo)
+    assert repo.embedding_model is None
