@@ -1,7 +1,22 @@
 import asyncio
+import os
 from pathlib import Path
 
-from ..core.exceptions import GitCloneError
+from ..core.config import get_settings
+from ..core.exceptions import GitCloneError, RepositoryLimitError
+
+
+def _measure_directory_bytes(root: Path) -> int:
+    total = 0
+    for dirpath, _, filenames in os.walk(root, followlinks=False):
+        for filename in filenames:
+            file_path = Path(dirpath) / filename
+            try:
+                if not file_path.is_symlink():
+                    total += file_path.stat().st_size
+            except OSError:
+                continue
+    return total
 
 
 async def clone_repository(
@@ -48,6 +63,8 @@ async def clone_repository(
     command.extend(["--", url, str(destination)])
 
     process: asyncio.subprocess.Process | None = None
+    settings = get_settings()
+    clone_timeout = float(settings.git_clone_timeout_seconds)
 
     try:
         process = await asyncio.create_subprocess_exec(
@@ -56,7 +73,7 @@ async def clone_repository(
             stderr=asyncio.subprocess.PIPE,
         )
 
-        async with asyncio.timeout(300.0):
+        async with asyncio.timeout(clone_timeout):
             _, stderr = await process.communicate()
 
     except TimeoutError as exc:
@@ -65,7 +82,7 @@ async def clone_repository(
             await process.wait()
 
         raise GitCloneError(
-            "Git clone operation timed out after 300 seconds.",
+            f"Git clone operation timed out after {settings.git_clone_timeout_seconds} seconds.",
         ) from exc
 
     except asyncio.CancelledError:
@@ -84,6 +101,16 @@ async def clone_repository(
 
         raise GitCloneError(
             f"Failed to clone repository '{url}': {error}",
+        )
+
+    clone_bytes = await asyncio.to_thread(_measure_directory_bytes, destination)
+    if clone_bytes > settings.max_clone_disk_bytes:
+        limit_mb = settings.max_clone_disk_bytes / (1024 * 1024)
+        raise RepositoryLimitError(
+            f"Cloned repository size ({clone_bytes / (1024 * 1024):.1f} MiB) exceeds the "
+            f"{limit_mb:.0f} MiB clone disk limit.",
+            status_code=413,
+            code="REPOSITORY_CLONE_TOO_LARGE",
         )
 
     return destination

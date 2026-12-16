@@ -12,10 +12,24 @@ from ..core.config import get_settings
 
 settings = get_settings()
 
+_engine_kwargs: dict[str, object] = {
+    "echo": settings.environment == "development",
+    "pool_pre_ping": True,
+}
+if not settings.database_url.startswith("sqlite"):
+    _engine_kwargs.update(
+        {
+            "pool_size": settings.db_pool_size,
+            "max_overflow": settings.db_max_overflow,
+            "pool_timeout": settings.db_pool_timeout_seconds,
+            "pool_recycle": settings.db_pool_recycle_seconds,
+            "connect_args": {"timeout": settings.db_connect_timeout_seconds},
+        }
+    )
+
 engine: AsyncEngine = create_async_engine(
     settings.database_url,
-    echo=settings.environment == "development",
-    pool_pre_ping=True,
+    **_engine_kwargs,
 )
 
 async_session_maker: async_sessionmaker[AsyncSession] = async_sessionmaker(

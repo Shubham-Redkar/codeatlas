@@ -250,4 +250,5 @@ async def query_repository(
             )
             for c in response.citations
         ],
+        retrieval_mode=response.retrieval_mode,
     )

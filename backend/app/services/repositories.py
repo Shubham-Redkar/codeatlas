@@ -7,11 +7,12 @@ from uuid import UUID
 import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..core.exceptions import GitCloneError
+from ..core.config import get_settings
+from ..core.exceptions import GitCloneError, RepositoryLimitError
 from ..database.models import Repository
-from ..database.repositories import create_repository
+from ..database.repositories import create_repository, get_repositories_for_user
 from ..ingestion import FileChangeType, clone_repository, get_repository_commit_sha
-from .indexing import index_repository
+from .indexing import index_repository, validate_repository_resource_limits
 
 
 def repository_name_from_url(
@@ -44,6 +45,17 @@ async def ingest_repository(
     Clone, index, and persist a Git repository.
     """
     repository_name = repository_name_from_url(url)
+    settings = get_settings()
+
+    if user_id is not None:
+        existing_repositories = await get_repositories_for_user(session=session, user_id=user_id)
+        if len(existing_repositories) >= settings.max_repositories_per_user:
+            raise RepositoryLimitError(
+                f"Account repository limit reached ({settings.max_repositories_per_user} "
+                "repositories per account). Delete an existing repository before adding another.",
+                status_code=422,
+                code="REPOSITORY_ACCOUNT_LIMIT_EXCEEDED",
+            )
 
     # Close any implicit read transaction opened by auth dependencies before cloning
     # or starting explicit `async with session.begin():` blocks.
@@ -58,6 +70,9 @@ async def ingest_repository(
             destination=repository_path,
             branch=branch,
         )
+
+        if repository_path.exists():
+            validate_repository_resource_limits(repository_path, settings)
 
         actual_branch = branch or await _get_current_branch(
             repository_path,

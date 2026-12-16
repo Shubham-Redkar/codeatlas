@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse
 from ..core.exceptions import (
     CodeAtlasError,
     GitCloneError,
+    RepositoryLimitError,
     UpstreamConnectionError,
     UpstreamResponseError,
     UpstreamServiceError,
@@ -118,6 +119,27 @@ def register_exception_handlers(app: FastAPI) -> None:
             content={
                 "detail": "Failed to clone repository.",
                 "code": "GIT_CLONE_ERROR",
+            },
+        )
+
+    @app.exception_handler(RepositoryLimitError)
+    async def repository_limit_error_handler(
+        request: Request,
+        exc: RepositoryLimitError,
+    ) -> JSONResponse:
+        logger.warning(
+            "Repository limit exceeded: method=%s path=%s code=%s detail=%s",
+            request.method,
+            request.url.path,
+            exc.code,
+            exc,
+        )
+
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={
+                "detail": str(exc),
+                "code": exc.code,
             },
         )
 

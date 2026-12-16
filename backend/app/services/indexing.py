@@ -7,6 +7,7 @@ import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.config import Settings, get_settings
+from ..core.exceptions import RepositoryLimitError
 from ..database.models import Repository
 from ..database.repositories import (
     create_repository_file,
@@ -45,6 +46,88 @@ from ..retrieval import chunk_source, embed_chunks, get_embedding_identity
 logger = logging.getLogger(__name__)
 
 
+def validate_repository_resource_limits(
+    repository_path: Path,
+    settings: Settings | None = None,
+) -> tuple[int, int]:
+    """Enforce file count, byte size, chunk count, and token budget limits before indexing.
+
+    Returns ``(chunk_count, estimated_embedding_tokens)`` when within limits.
+    """
+    app_settings = settings or get_settings()
+    discovered_files = discover_files(repository_path)
+    filtered_files = filter_files(discovered_files)
+
+    if len(filtered_files) > app_settings.max_repository_files:
+        raise RepositoryLimitError(
+            f"Repository contains {len(filtered_files)} supported files, exceeding the "
+            f"{app_settings.max_repository_files}-file limit.",
+            status_code=413,
+            code="REPOSITORY_FILE_LIMIT_EXCEEDED",
+        )
+
+    total_bytes = 0
+    total_chunks = 0
+    estimated_tokens = 0
+
+    for file_path in filtered_files:
+        file_size = file_path.stat().st_size
+        if file_size > app_settings.max_repository_file_bytes:
+            rel_path = file_path.relative_to(repository_path).as_posix()
+            raise RepositoryLimitError(
+                f"File '{rel_path}' ({file_size // 1024} KiB) exceeds the "
+                f"{app_settings.max_repository_file_bytes // 1024} KiB per-file limit.",
+                status_code=413,
+                code="REPOSITORY_FILE_TOO_LARGE",
+            )
+
+        total_bytes += file_size
+        if total_bytes > app_settings.max_repository_total_bytes:
+            raise RepositoryLimitError(
+                f"Repository supported source size exceeds the "
+                f"{app_settings.max_repository_total_bytes // (1024 * 1024)} MiB total limit.",
+                status_code=413,
+                code="REPOSITORY_SIZE_LIMIT_EXCEEDED",
+            )
+
+        detected_language = detect_language(file_path)
+        if detected_language is None:
+            continue
+
+        source = file_path.read_bytes()
+        supported_language = SupportedLanguage(detected_language.value)
+        tree = parse_source(source, supported_language)
+        symbols = extract_symbols(tree.root_node, supported_language.value)
+        rel_path = file_path.relative_to(repository_path).as_posix()
+        chunks = chunk_source(
+            source=source,
+            file_path=rel_path,
+            language=supported_language.value,
+            symbols=symbols,
+        )
+        total_chunks += len(chunks)
+        if total_chunks > app_settings.max_repository_chunks:
+            raise RepositoryLimitError(
+                f"Repository produces more than {app_settings.max_repository_chunks} code chunks, "
+                "exceeding the free-tier indexing limit.",
+                status_code=413,
+                code="REPOSITORY_CHUNK_LIMIT_EXCEEDED",
+            )
+
+        for chunk in chunks:
+            estimated_tokens += max(1, len(chunk.content) // 4)
+
+        if estimated_tokens > app_settings.max_repository_embedding_tokens:
+            raise RepositoryLimitError(
+                f"Repository estimated embedding size ({estimated_tokens:,} tokens) exceeds the "
+                f"{app_settings.max_repository_embedding_tokens:,}-token free-tier budget.",
+                status_code=413,
+                code="REPOSITORY_TOKEN_BUDGET_EXCEEDED",
+            )
+
+    return total_chunks, estimated_tokens
+
+
 async def index_repository(
     session: AsyncSession,
     repository: Repository,
@@ -55,6 +138,8 @@ async def index_repository(
     """
     Synchronize repository file state with the database.
     """
+    app_settings = settings or get_settings()
+    validate_repository_resource_limits(repository_path, app_settings)
     discovered_files = discover_files(repository_path)
     filtered_files = filter_files(discovered_files)
 

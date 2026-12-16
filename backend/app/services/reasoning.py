@@ -1,11 +1,13 @@
 import time
 from dataclasses import dataclass, field
+from typing import Literal
 from uuid import UUID
 
 import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.config import Settings, get_settings
+from ..database.repositories import get_repository
 from ..llm import (
     DEFAULT_MAX_CONTEXT_CHARS,
     build_chat_messages,
@@ -44,6 +46,7 @@ class ReasoningResponse:
     answer: str
     sources: list[RetrievedSource]
     citations: list[ValidatedCitation] = field(default_factory=list)
+    retrieval_mode: Literal["hybrid", "unavailable"] = "hybrid"
 
 
 def _to_retrieved_source(result: HybridSearchResult) -> RetrievedSource:
@@ -107,6 +110,21 @@ async def answer_code_question(
 
     clean_query = query.strip()
     app_settings = settings or get_settings()
+
+    if type(session) is AsyncSession:
+        repository = await get_repository(session, repository_id)
+        if repository is not None and repository.embedding_model is None:
+            return ReasoningResponse(
+                answer=(
+                    "Semantic search is currently unavailable for this repository because its code "
+                    "embeddings are incomplete or not yet generated. You can still browse files in "
+                    "the Code Explorer and inspect the Dependency Graph."
+                ),
+                sources=[],
+                citations=[],
+                retrieval_mode="unavailable",
+            )
+
     effective_max_context_chars = (
         min(max_context_chars, app_settings.groq_max_context_chars)
         if app_settings.ai_llm_provider == "groq"

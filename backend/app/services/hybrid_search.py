@@ -148,7 +148,10 @@ async def hybrid_search(
     app_settings = settings or get_settings()
 
     repository = await get_repository(session, repository_id)
-    if repository is not None and repository.embedding_model is not None:
+    if repository is not None:
+        if repository.embedding_model is None:
+            # Never run vector similarity search against partial or absent embeddings.
+            return []
         expected_identity = get_embedding_identity(app_settings)
         if repository.embedding_model != expected_identity:
             raise EmbeddingResponseError(

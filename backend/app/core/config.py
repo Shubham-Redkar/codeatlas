@@ -10,14 +10,14 @@ BACKEND_DIR = Path(__file__).resolve().parents[2]
 
 
 class Settings(BaseSettings):
-    app_name: str
+    app_name: str = "CodeAtlas"
 
     environment: Literal[
         "development",
         "testing",
         "staging",
         "production",
-    ]
+    ] = "development"
 
     log_level: Literal[
         "DEBUG",
@@ -25,7 +25,7 @@ class Settings(BaseSettings):
         "WARNING",
         "ERROR",
         "CRITICAL",
-    ]
+    ] = "INFO"
 
     database_url: str
 
@@ -228,6 +228,31 @@ class Settings(BaseSettings):
             "GITHUB_REDIRECT_URI",
         ),
     )
+
+    # Database connection pool limits (sized for Neon Free + single-worker Render Free)
+    db_pool_size: int = Field(default=3, ge=1, le=20)
+    db_max_overflow: int = Field(default=2, ge=0, le=20)
+    db_pool_timeout_seconds: float = Field(default=10.0, gt=0.0, le=60.0)
+    db_pool_recycle_seconds: int = Field(default=300, ge=30, le=3600)
+    db_connect_timeout_seconds: float = Field(default=10.0, gt=0.0, le=60.0)
+
+    # Repository ingestion and AI resource limits (for 512 MiB Render Free & Gemini/Groq free tiers)
+    max_repositories_per_user: int = Field(default=3, ge=1, le=100)
+    max_repository_files: int = Field(default=100, ge=1, le=5000)
+    max_repository_chunks: int = Field(default=100, ge=1, le=5000)
+    max_repository_embedding_tokens: int = Field(default=20_000, ge=500, le=500_000)
+    max_repository_file_bytes: int = Field(default=256 * 1024, ge=1024, le=10 * 1024 * 1024)
+    max_repository_total_bytes: int = Field(default=2 * 1024 * 1024, ge=1024, le=50 * 1024 * 1024)
+    max_clone_disk_bytes: int = Field(
+        default=50 * 1024 * 1024,
+        ge=1024 * 1024,
+        le=500 * 1024 * 1024,
+    )
+    git_clone_timeout_seconds: int = Field(default=45, ge=5, le=300)
+
+    # Request and concurrency safeguards
+    max_request_body_bytes: int = Field(default=1024 * 1024, ge=1024, le=10 * 1024 * 1024)
+    argon2_max_concurrency: int = Field(default=2, ge=1, le=16)
 
     model_config = SettingsConfigDict(
         env_file=(BACKEND_DIR / ".env"),

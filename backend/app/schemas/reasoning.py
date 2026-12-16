@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ..services.citation_validation import CitationStatus
@@ -179,4 +181,8 @@ class CodeQueryResponse(BaseModel):
     citations: list[ValidatedCitationResponse] = Field(
         default_factory=list,
         description="Validated file and line citations extracted from the generated answer.",
+    )
+    retrieval_mode: Literal["hybrid", "unavailable"] = Field(
+        default="hybrid",
+        description="Retrieval mode used for this response ('hybrid' or 'unavailable').",
     )
