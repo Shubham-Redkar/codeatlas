@@ -14,6 +14,22 @@ from app.services.hybrid_search import (
 )
 
 
+@pytest.fixture(autouse=True)
+def _mock_get_repository(
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+) -> None:
+    if request.node.name == "test_hybrid_search_postgres_integration":
+        return
+    import sys
+
+    monkeypatch.setattr(
+        sys.modules["app.services.hybrid_search"],
+        "get_repository",
+        AsyncMock(return_value=None),
+    )
+
+
 def make_chunk_record(
     chunk_id: UUID,
     file_id: UUID,

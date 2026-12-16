@@ -624,7 +624,12 @@ async def test_hybrid_search_with_populated_embeddings(test_settings: Settings) 
         )
     ]
 
+    import sys
+
     with (
+        patch.object(
+            sys.modules["app.services.hybrid_search"], "get_repository", return_value=None
+        ),
         patch("app.services.hybrid_search.embed_chunks", return_value=[query_vec]),
         patch("app.services.hybrid_search.search_similar_code_chunks", return_value=vector_results),
         patch("app.services.hybrid_search.search_related_code_chunks", return_value=graph_results),
@@ -652,7 +657,12 @@ async def test_hybrid_search_empty_vectors_returns_empty_safely(test_settings: S
     repo_id = uuid4()
     session = AsyncMock(spec=AsyncSession)
 
+    import sys
+
     with (
+        patch.object(
+            sys.modules["app.services.hybrid_search"], "get_repository", return_value=None
+        ),
         patch("app.services.hybrid_search.embed_chunks", return_value=[[0.0] * 1024]),
         patch("app.services.hybrid_search.search_similar_code_chunks", return_value=[]),
     ):

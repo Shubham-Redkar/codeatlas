@@ -39,3 +39,24 @@ def test_filter_files_ignores_suffix_case() -> None:
 
 def test_filter_files_empty() -> None:
     assert filter_files([]) == []
+
+
+def test_filter_files_excludes_sensitive_files() -> None:
+    files = [
+        Path("repo/.env"),
+        Path("repo/.env.local"),
+        Path("repo/.env.production"),
+        Path("repo/.env.example"),
+        Path("repo/keys/private.pem"),
+        Path("repo/certs/server.key"),
+        Path("repo/id_rsa"),
+        Path("repo/credentials.json"),
+        Path("repo/src/app.py"),
+    ]
+
+    filtered = filter_files(files)
+
+    assert filtered == [
+        Path("repo/.env.example"),
+        Path("repo/src/app.py"),
+    ]
