@@ -1,8 +1,9 @@
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from .api.dependencies import close_http_client, create_http_client, set_http_client
 from .api.exception_handlers import register_exception_handlers
@@ -44,13 +45,38 @@ app = FastAPI(
 
 register_exception_handlers(app)
 
+_cors_origins: list[str] = [settings.frontend_origin]
+if settings.environment != "production":
+    for _local_origin in ("http://localhost:3000", "http://127.0.0.1:3000"):
+        if _local_origin not in _cors_origins:
+            _cors_origins.append(_local_origin)
+
+
+@app.middleware("http")
+async def enforce_max_request_body_size(
+    request: Request,
+    call_next: Callable[[Request], Awaitable[Response]],
+) -> Response:
+    """Reject oversized request bodies before buffering them in memory."""
+    content_length = request.headers.get("content-length")
+    if content_length is not None:
+        try:
+            if int(content_length) > settings.max_request_body_bytes:
+                return JSONResponse(
+                    status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                    content={
+                        "detail": "Request body exceeds maximum allowed size.",
+                        "code": "PAYLOAD_TOO_LARGE",
+                    },
+                )
+        except ValueError:
+            pass
+    return await call_next(request)
+
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        settings.frontend_origin,
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-    ],
+    allow_origins=_cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -87,6 +113,7 @@ async def health_check() -> dict[str, str]:
 )
 async def readiness() -> dict[str, str]:
     """Check whether the application is ready to serve requests."""
+    get_settings()
     await check_database()
 
     return {

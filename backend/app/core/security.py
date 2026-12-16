@@ -2,6 +2,7 @@ import base64
 import hashlib
 import re
 import secrets
+import threading
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
@@ -13,7 +14,7 @@ from fastapi import HTTPException, status
 
 from .config import Settings, get_settings
 
-# Argon2id password hasher with recommended parameters
+# Argon2id password hasher with recommended parameters (64 MiB per op)
 _PASSWORD_HASHER = PasswordHasher(
     time_cost=3,
     memory_cost=65536,
@@ -21,6 +22,7 @@ _PASSWORD_HASHER = PasswordHasher(
     hash_len=32,
     salt_len=16,
 )
+_ARGON2_SEMAPHORE = threading.BoundedSemaphore(value=get_settings().argon2_max_concurrency)
 
 # Minimum password policy: at least 8 characters, at least 1 digit, at least 1 letter/symbol
 PASSWORD_MIN_LENGTH = 8
@@ -55,7 +57,8 @@ def validate_password_strength(password: str) -> None:
 
 def hash_password(password: str) -> str:
     """Hash a password using Argon2id."""
-    return _PASSWORD_HASHER.hash(password)
+    with _ARGON2_SEMAPHORE:
+        return _PASSWORD_HASHER.hash(password)
 
 
 def verify_password(plain_password: str, hashed_password: str | None) -> bool:
@@ -63,7 +66,8 @@ def verify_password(plain_password: str, hashed_password: str | None) -> bool:
     if not hashed_password:
         return False
     try:
-        return _PASSWORD_HASHER.verify(hashed_password, plain_password)
+        with _ARGON2_SEMAPHORE:
+            return _PASSWORD_HASHER.verify(hashed_password, plain_password)
     except (VerifyMismatchError, Exception):
         return False
 
