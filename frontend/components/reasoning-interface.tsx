@@ -435,7 +435,7 @@ export function ReasoningInterface({
 
           <CardFooter className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-border pt-3">
             <span className="text-[11px] text-muted-foreground text-center sm:text-left">
-              Grounds answers exclusively on retrieved repository chunks.
+              Grounds answers on retrieved chunks. Queries and code snippets may be sent to external AI providers (Gemini/Groq) when hosted AI is enabled.
             </span>
             <Button
               type="submit"

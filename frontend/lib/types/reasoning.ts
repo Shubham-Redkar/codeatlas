@@ -48,4 +48,5 @@ export interface CodeQueryResponse {
   answer: string;
   sources: RetrievedSourceResponse[];
   citations: ValidatedCitationResponse[];
+  retrieval_mode?: "hybrid" | "unavailable";
 }

@@ -498,7 +498,7 @@ export function RepositoryIngestionForm({
 
               <CardFooter className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-3 border-t border-border/60">
                 <span className="text-xs text-muted-foreground text-center sm:text-left">
-                  AST symbol parsing &amp; vector embedding pipeline.
+                  Public repositories only. Parsed code chunks may be processed by external AI providers (Gemini/Groq) when hosted AI is enabled.
                 </span>
                 <Button
                   type="submit"
