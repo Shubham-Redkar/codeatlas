@@ -1,9 +1,10 @@
-from collections.abc import AsyncGenerator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager, suppress
 
-from fastapi import FastAPI, Request, Response, status
+from fastapi import FastAPI, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .api.dependencies import close_http_client, create_http_client, set_http_client
 from .api.exception_handlers import register_exception_handlers
@@ -52,26 +53,72 @@ if settings.environment != "production":
             _cors_origins.append(_local_origin)
 
 
-@app.middleware("http")
-async def enforce_max_request_body_size(
-    request: Request,
-    call_next: Callable[[Request], Awaitable[Response]],
-) -> Response:
-    """Reject oversized request bodies before buffering them in memory."""
-    content_length = request.headers.get("content-length")
-    if content_length is not None:
-        try:
-            if int(content_length) > settings.max_request_body_bytes:
-                return JSONResponse(
-                    status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-                    content={
-                        "detail": "Request body exceeds maximum allowed size.",
-                        "code": "PAYLOAD_TOO_LARGE",
-                    },
-                )
-        except ValueError:
-            pass
-    return await call_next(request)
+class _RequestBodyTooLargeError(Exception):
+    """Raised when a streaming/chunked request exceeds max_request_body_bytes."""
+
+
+class MaxRequestBodySizeMiddleware:
+    """Pure ASGI middleware enforcing max request body size with or without Content-Length."""
+
+    def __init__(self, app: ASGIApp, max_bytes: int) -> None:
+        self.app = app
+        self.max_bytes = max_bytes
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        for header_name, header_val in scope.get("headers", []):
+            if header_name.lower() == b"content-length":
+                try:
+                    if int(header_val.decode("ascii")) > self.max_bytes:
+                        response = JSONResponse(
+                            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                            content={
+                                "detail": "Request body exceeds maximum allowed size.",
+                                "code": "PAYLOAD_TOO_LARGE",
+                            },
+                        )
+                        await response(scope, receive, send)
+                        return
+                except (ValueError, UnicodeDecodeError):
+                    pass
+
+        received_bytes = 0
+        too_large = False
+
+        async def _bounded_receive() -> Message:
+            nonlocal received_bytes, too_large
+            message = await receive()
+            if message["type"] == "http.request":
+                body = message.get("body", b"")
+                received_bytes += len(body)
+                if received_bytes > self.max_bytes:
+                    too_large = True
+                    raise _RequestBodyTooLargeError()
+            return message
+
+        async def _guarded_send(message: Message) -> None:
+            if too_large:
+                return
+            await send(message)
+
+        with suppress(_RequestBodyTooLargeError):
+            await self.app(scope, _bounded_receive, _guarded_send)
+
+        if too_large:
+            response = JSONResponse(
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                content={
+                    "detail": "Request body exceeds maximum allowed size.",
+                    "code": "PAYLOAD_TOO_LARGE",
+                },
+            )
+            await response(scope, receive, send)
+
+
+app.add_middleware(MaxRequestBodySizeMiddleware, max_bytes=settings.max_request_body_bytes)
 
 
 app.add_middleware(

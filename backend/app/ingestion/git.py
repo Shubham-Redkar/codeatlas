@@ -74,7 +74,32 @@ async def clone_repository(
         )
 
         async with asyncio.timeout(clone_timeout):
-            _, stderr = await process.communicate()
+            communicate_task = asyncio.create_task(process.communicate())
+            try:
+                while not communicate_task.done():
+                    if await asyncio.to_thread(destination.exists):
+                        clone_bytes = await asyncio.to_thread(
+                            _measure_directory_bytes,
+                            destination,
+                        )
+                        if clone_bytes > settings.max_clone_disk_bytes:
+                            if process.returncode is None:
+                                process.kill()
+                                await process.wait()
+                            communicate_task.cancel()
+                            limit_mb = settings.max_clone_disk_bytes / (1024 * 1024)
+                            raise RepositoryLimitError(
+                                f"Cloned repository size exceeds the {limit_mb:.0f} MiB "
+                                "clone disk limit.",
+                                status_code=413,
+                                code="REPOSITORY_CLONE_TOO_LARGE",
+                            )
+                    await asyncio.sleep(0.15)
+                _, stderr = await communicate_task
+            except asyncio.CancelledError:
+                if not communicate_task.done():
+                    communicate_task.cancel()
+                raise
 
     except TimeoutError as exc:
         if process is not None and process.returncode is None:
