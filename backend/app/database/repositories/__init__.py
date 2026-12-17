@@ -41,6 +41,15 @@ from .symbol_relationship import (
     get_repository_symbol_relationships,
     replace_symbol_relationships,
 )
+from .usage_quota import (
+    QuotaAccountingUnavailableError,
+    QuotaExceededError,
+    QuotaReservationSpec,
+    floor_day_utc,
+    floor_subminute_utc,
+    purge_expired_quota_counters,
+    reserve_quotas_atomic,
+)
 from .user import (
     create_user,
     get_user_by_email,
@@ -88,7 +97,14 @@ __all__ = [
     "get_user_identities_by_user_id",
     "get_user_identities_by_user_id_for_update",
     "get_user_identity_by_provider",
+    "purge_expired_quota_counters",
     "purge_expired_security_tokens",
+    "QuotaAccountingUnavailableError",
+    "QuotaExceededError",
+    "QuotaReservationSpec",
+    "floor_day_utc",
+    "floor_subminute_utc",
+    "reserve_quotas_atomic",
     "replace_code_chunks",
     "replace_file_dependencies",
     "replace_symbol_relationships",
