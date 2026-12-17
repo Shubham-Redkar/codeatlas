@@ -12,6 +12,10 @@ from ..core.exceptions import (
     UpstreamServiceError,
     UpstreamTimeoutError,
 )
+from ..database.repositories.usage_quota import (
+    QuotaAccountingUnavailableError,
+    QuotaExceededError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -140,6 +144,47 @@ def register_exception_handlers(app: FastAPI) -> None:
             content={
                 "detail": str(exc),
                 "code": exc.code,
+            },
+        )
+
+    @app.exception_handler(QuotaExceededError)
+    async def quota_exceeded_error_handler(
+        request: Request,
+        exc: QuotaExceededError,
+    ) -> JSONResponse:
+        logger.warning(
+            "Quota exceeded: method=%s path=%s metric=%s retry_after=%ds",
+            request.method,
+            request.url.path,
+            exc.metric,
+            exc.retry_after_seconds,
+        )
+        return JSONResponse(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            headers={"Retry-After": str(exc.retry_after_seconds)},
+            content={
+                "detail": str(exc),
+                "code": exc.code,
+                "metric": exc.metric,
+                "retry_after_seconds": exc.retry_after_seconds,
+            },
+        )
+
+    @app.exception_handler(QuotaAccountingUnavailableError)
+    async def quota_unavailable_error_handler(
+        request: Request,
+        exc: QuotaAccountingUnavailableError,
+    ) -> JSONResponse:
+        logger.error(
+            "Quota accounting unavailable (fail-closed): method=%s path=%s",
+            request.method,
+            request.url.path,
+        )
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content={
+                "detail": str(exc),
+                "code": "QUOTA_UNAVAILABLE",
             },
         )
 

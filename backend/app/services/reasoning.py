@@ -16,6 +16,7 @@ from ..llm import (
 )
 from .citation_validation import ValidatedCitation, extract_and_validate_citations
 from .hybrid_search import HybridSearchResult, hybrid_search
+from .quotas import reasoning_concurrency_guard, reserve_reasoning_quotas
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,6 +81,7 @@ async def answer_code_question(
     temperature: float = 0.0,
     settings: Settings | None = None,
     http_client: httpx.AsyncClient | None = None,
+    user_id: UUID | None = None,
 ) -> ReasoningResponse:
     """Answer a user question about a repository using hybrid retrieval and LLM reasoning.
 
@@ -124,82 +126,90 @@ async def answer_code_question(
                 citations=[],
                 retrieval_mode="unavailable",
             )
-
-    effective_max_context_chars = (
-        min(max_context_chars, app_settings.groq_max_context_chars)
-        if app_settings.ai_llm_provider == "groq"
-        else max_context_chars
-    )
-    reasoning_deadline = (
-        time.monotonic() + app_settings.hosted_reasoning_deadline_seconds
-        if (
-            app_settings.ai_llm_provider == "groq" or app_settings.ai_embedding_provider == "gemini"
+        await reserve_reasoning_quotas(
+            session,
+            user_id=user_id,
+            query_text=clean_query,
+            settings=app_settings,
         )
-        else None
-    )
 
-    # 1. Hybrid Retrieval
-    if reasoning_deadline is not None:
-        retrieval_results = await hybrid_search(
-            session=session,
-            repository_id=repository_id,
+    async with reasoning_concurrency_guard(app_settings):
+        effective_max_context_chars = (
+            min(max_context_chars, app_settings.groq_max_context_chars)
+            if app_settings.ai_llm_provider == "groq"
+            else max_context_chars
+        )
+        reasoning_deadline = (
+            time.monotonic() + app_settings.hosted_reasoning_deadline_seconds
+            if (
+                app_settings.ai_llm_provider == "groq"
+                or app_settings.ai_embedding_provider == "gemini"
+            )
+            else None
+        )
+
+        # 1. Hybrid Retrieval
+        if reasoning_deadline is not None:
+            retrieval_results = await hybrid_search(
+                session=session,
+                repository_id=repository_id,
+                query=clean_query,
+                limit=limit,
+                settings=app_settings,
+                http_client=http_client,
+                deadline_monotonic=reasoning_deadline,
+            )
+        else:
+            retrieval_results = await hybrid_search(
+                session=session,
+                repository_id=repository_id,
+                query=clean_query,
+                limit=limit,
+                settings=app_settings,
+                http_client=http_client,
+            )
+
+        # 2. Prompt Construction & Prompt-Included Result Identification
+        prompt_results = get_prompt_included_results(
+            results=retrieval_results,
+            max_context_chars=effective_max_context_chars,
+        )
+        messages = build_chat_messages(
             query=clean_query,
-            limit=limit,
-            settings=app_settings,
-            http_client=http_client,
-            deadline_monotonic=reasoning_deadline,
-        )
-    else:
-        retrieval_results = await hybrid_search(
-            session=session,
-            repository_id=repository_id,
-            query=clean_query,
-            limit=limit,
-            settings=app_settings,
-            http_client=http_client,
+            results=retrieval_results,
+            max_context_chars=effective_max_context_chars,
         )
 
-    # 2. Prompt Construction & Prompt-Included Result Identification
-    prompt_results = get_prompt_included_results(
-        results=retrieval_results,
-        max_context_chars=effective_max_context_chars,
-    )
-    messages = build_chat_messages(
-        query=clean_query,
-        results=retrieval_results,
-        max_context_chars=effective_max_context_chars,
-    )
+        # 3. LLM Generation
+        if reasoning_deadline is not None:
+            answer = await generate_chat_completion(
+                messages=messages,
+                settings=app_settings,
+                temperature=temperature,
+                http_client=http_client,
+                deadline_monotonic=reasoning_deadline,
+            )
+        elif http_client is not None:
+            answer = await generate_chat_completion(
+                messages=messages,
+                settings=app_settings,
+                temperature=temperature,
+                http_client=http_client,
+            )
+        else:
+            answer = await generate_chat_completion(
+                messages=messages,
+                settings=app_settings,
+                temperature=temperature,
+            )
 
-    # 3. LLM Generation
-    if reasoning_deadline is not None:
-        answer = await generate_chat_completion(
-            messages=messages,
-            settings=app_settings,
-            temperature=temperature,
-            http_client=http_client,
-            deadline_monotonic=reasoning_deadline,
-        )
-    elif http_client is not None:
-        answer = await generate_chat_completion(
-            messages=messages,
-            settings=app_settings,
-            temperature=temperature,
-            http_client=http_client,
-        )
-    else:
-        answer = await generate_chat_completion(
-            messages=messages,
-            settings=app_settings,
-            temperature=temperature,
-        )
+        # 4. Construct Response Contract & Validate Citations
+        sources = [_to_retrieved_source(res) for res in retrieval_results]
+        prompt_sources = [_to_retrieved_source(res) for res in prompt_results]
+        citations = extract_and_validate_citations(answer=answer, sources=prompt_sources)
 
-    # 4. Construct Response Contract & Validate Citations
-    sources = [_to_retrieved_source(res) for res in retrieval_results]
-    prompt_sources = [_to_retrieved_source(res) for res in prompt_results]
-    citations = extract_and_validate_citations(answer=answer, sources=prompt_sources)
-
-    return ReasoningResponse(
-        answer=answer,
-        sources=sources,
-        citations=citations,
-    )
+        return ReasoningResponse(
+            answer=answer,
+            sources=sources,
+            citations=citations,
+        )

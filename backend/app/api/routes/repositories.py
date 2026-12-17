@@ -215,6 +215,7 @@ async def query_repository(
         query=request.query,
         limit=request.limit,
         http_client=http_client,
+        user_id=current_user.id,
     )
 
     return CodeQueryResponse(

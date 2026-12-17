@@ -254,6 +254,27 @@ class Settings(BaseSettings):
     max_request_body_bytes: int = Field(default=1024 * 1024, ge=1024, le=10 * 1024 * 1024)
     argon2_max_concurrency: int = Field(default=2, ge=1, le=16)
 
+    # Durable PostgreSQL usage quotas & single-worker concurrency limits
+    daily_imports_per_user: int = Field(default=2, ge=1, le=1000)
+    daily_imports_global: int = Field(default=10, ge=1, le=10_000)
+    daily_reasoning_per_user: int = Field(default=10, ge=1, le=1000)
+    daily_reasoning_global: int = Field(default=50, ge=1, le=10_000)
+    max_concurrent_imports: int = Field(default=1, ge=1, le=16)
+    max_concurrent_reasoning: int = Field(default=2, ge=1, le=16)
+
+    # Provider-specific rate & token limits (conservative free-tier guards)
+    gemini_rpm_limit: int = Field(default=60, ge=1, le=10_000)
+    gemini_rpd_limit: int = Field(default=1000, ge=1, le=100_000)
+    gemini_tpm_limit: int = Field(default=24_000, ge=500, le=1_000_000)
+    groq_rpm_limit: int = Field(default=20, ge=1, le=10_000)
+    groq_rpd_limit: int = Field(default=800, ge=1, le=100_000)
+    groq_tpm_limit: int = Field(default=6_000, ge=500, le=1_000_000)
+    quota_retention_days: int = Field(default=7, ge=1, le=90)
+
+    # Registration abuse protection
+    daily_registrations_per_ip: int = Field(default=5, ge=1, le=1000)
+    daily_registrations_global: int = Field(default=50, ge=1, le=10_000)
+
     model_config = SettingsConfigDict(
         env_file=(BACKEND_DIR / ".env"),
         env_file_encoding="utf-8",

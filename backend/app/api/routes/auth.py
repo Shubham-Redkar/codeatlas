@@ -8,6 +8,7 @@ import httpx
 from fastapi import APIRouter, Cookie, Header, HTTPException, Request, Response, status
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...core.config import Settings, get_settings
 from ...core.security import (
@@ -43,6 +44,7 @@ from ...services.auth import (
     register_user,
     validate_google_id_token,
 )
+from ...services.quotas import reserve_registration_quotas
 from ..dependencies import CurrentUserDep, SessionDep
 
 logger = logging.getLogger(__name__)
@@ -356,6 +358,8 @@ async def register(
 ) -> TokenResponse:
     """Register a new user account, return an access token, and set an HttpOnly refresh cookie."""
     client_ip = request.client.host if request.client else None
+    if type(session) is AsyncSession:
+        await reserve_registration_quotas(session, client_ip=client_ip)
     user, access_token, raw_refresh_token, expires_in = await register_user(
         session=session,
         request=request_data,
