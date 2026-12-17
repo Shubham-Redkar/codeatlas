@@ -55,9 +55,7 @@ def prepare_asyncpg_connection(
     normalized_url = urlunparse(parsed._replace(scheme=scheme, query=urlencode(filtered_pairs)))
 
     hostname = (parsed.hostname or "").strip().lower()
-    requires_tls = (
-        environment == "production" or sslmode in _TLS_SSLMODES or hostname not in _LOCAL_HOSTS
-    )
+    requires_tls = sslmode in _TLS_SSLMODES or hostname not in _LOCAL_HOSTS
 
     connect_args: dict[str, object] = {"timeout": connect_timeout_seconds}
     if requires_tls:

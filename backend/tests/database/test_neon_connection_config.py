@@ -39,6 +39,18 @@ def test_prepare_asyncpg_connection_keeps_local_dev_without_forced_tls() -> None
     assert connect_args["timeout"] == 10.0
 
 
+def test_prepare_asyncpg_connection_allows_local_docker_host_in_production_smoke() -> None:
+    raw = "postgresql+asyncpg://codeatlas:codeatlas@host.docker.internal:5432/codeatlas_test"
+    url, connect_args = prepare_asyncpg_connection(
+        raw,
+        environment="production",
+        connect_timeout_seconds=10.0,
+    )
+
+    assert url == raw
+    assert "ssl" not in connect_args
+
+
 def test_prepare_asyncpg_connection_preserves_other_query_params() -> None:
     raw = "postgres://user:pass@remote.db.example.com:5432/codeatlas?sslmode=verify-full&application_name=codeatlas"
     url, connect_args = prepare_asyncpg_connection(raw, environment="development")
