@@ -9,26 +9,33 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from ..core.config import get_settings
+from .url import prepare_asyncpg_connection
 
 settings = get_settings()
+
+_database_url, _connect_args = prepare_asyncpg_connection(
+    settings.database_url,
+    environment=settings.environment,
+    connect_timeout_seconds=settings.db_connect_timeout_seconds,
+)
 
 _engine_kwargs: dict[str, object] = {
     "echo": settings.environment == "development",
     "pool_pre_ping": True,
 }
-if not settings.database_url.startswith("sqlite"):
+if not _database_url.startswith("sqlite"):
     _engine_kwargs.update(
         {
             "pool_size": settings.db_pool_size,
             "max_overflow": settings.db_max_overflow,
             "pool_timeout": settings.db_pool_timeout_seconds,
             "pool_recycle": settings.db_pool_recycle_seconds,
-            "connect_args": {"timeout": settings.db_connect_timeout_seconds},
+            "connect_args": _connect_args,
         }
     )
 
 engine: AsyncEngine = create_async_engine(
-    settings.database_url,
+    _database_url,
     **_engine_kwargs,
 )
 
