@@ -1,5 +1,6 @@
 import base64
 import hashlib
+import math
 import re
 import secrets
 import threading
@@ -138,6 +139,31 @@ def create_oauth_state_token(
     )
 
 
+_MAX_JWT_IAT_FUTURE_SKEW_SECONDS = 30
+
+
+def _decode_jwt(
+    token: str,
+    *,
+    settings: Settings,
+    required_claims: list[str],
+) -> dict[str, Any]:
+    """Decode and validate a CodeAtlas JWT with bounded future-iat clock-skew tolerance."""
+    payload = jwt.decode(
+        token,
+        settings.jwt_secret_key,
+        algorithms=[settings.jwt_algorithm],
+        issuer="codeatlas",
+        options={"require": required_claims, "verify_iat": False},
+    )
+    iat = payload.get("iat")
+    if not isinstance(iat, (int, float)) or isinstance(iat, bool) or not math.isfinite(iat):
+        raise jwt.InvalidIssuedAtError("Issued At claim (iat) must be numeric.")
+    if iat > datetime.now(UTC).timestamp() + _MAX_JWT_IAT_FUTURE_SKEW_SECONDS:
+        raise jwt.ImmatureSignatureError("The token is not yet valid (iat).")
+    return payload
+
+
 def decode_oauth_state_token(
     token: str,
     settings: Settings | None = None,
@@ -148,12 +174,10 @@ def decode_oauth_state_token(
     """Decode and validate a temporary OAuth state token."""
     app_settings = settings or get_settings()
     try:
-        payload = jwt.decode(
+        payload = _decode_jwt(
             token,
-            app_settings.jwt_secret_key,
-            algorithms=[app_settings.jwt_algorithm],
-            issuer="codeatlas",
-            options={"require": ["jti", "state", "code_verifier", "nonce", "exp", "iat", "iss"]},
+            settings=app_settings,
+            required_claims=["jti", "state", "code_verifier", "nonce", "exp", "iat", "iss"],
         )
         if payload.get("type") != "oauth_flow":
             raise HTTPException(
@@ -237,12 +261,10 @@ def decode_access_token(
     """Decode and validate a JWT access token."""
     app_settings = settings or get_settings()
     try:
-        payload = jwt.decode(
+        payload = _decode_jwt(
             token,
-            app_settings.jwt_secret_key,
-            algorithms=[app_settings.jwt_algorithm],
-            issuer="codeatlas",
-            options={"require": ["sub", "exp", "iat", "iss"]},
+            settings=app_settings,
+            required_claims=["sub", "exp", "iat", "iss"],
         )
         if payload.get("type") != "access":
             raise HTTPException(
@@ -346,14 +368,20 @@ def decode_reauth_handoff_token(
     """Decode and validate an OAuth reauthentication handoff token."""
     app_settings = settings or get_settings()
     try:
-        payload = jwt.decode(
+        payload = _decode_jwt(
             token,
-            app_settings.jwt_secret_key,
-            algorithms=[app_settings.jwt_algorithm],
-            issuer="codeatlas",
-            options={
-                "require": ["sub", "sid", "purpose", "assurance", "sv", "jti", "exp", "iat", "iss"]
-            },
+            settings=app_settings,
+            required_claims=[
+                "sub",
+                "sid",
+                "purpose",
+                "assurance",
+                "sv",
+                "jti",
+                "exp",
+                "iat",
+                "iss",
+            ],
         )
         if payload.get("type") != "reauth_handoff":
             raise HTTPException(
@@ -438,14 +466,20 @@ def decode_reauth_proof(
     """Decode and validate a reauthentication proof JWT (signature, type, issuer, claims)."""
     app_settings = settings or get_settings()
     try:
-        payload = jwt.decode(
+        payload = _decode_jwt(
             token,
-            app_settings.jwt_secret_key,
-            algorithms=[app_settings.jwt_algorithm],
-            issuer="codeatlas",
-            options={
-                "require": ["sub", "sid", "purpose", "assurance", "sv", "jti", "exp", "iat", "iss"]
-            },
+            settings=app_settings,
+            required_claims=[
+                "sub",
+                "sid",
+                "purpose",
+                "assurance",
+                "sv",
+                "jti",
+                "exp",
+                "iat",
+                "iss",
+            ],
         )
         if payload.get("type") != "reauth":
             raise HTTPException(
