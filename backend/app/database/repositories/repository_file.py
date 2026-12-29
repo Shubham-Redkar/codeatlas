@@ -64,6 +64,8 @@ async def create_repository_file(
     path: str,
     content_hash: str,
     size_bytes: int,
+    content: str | None = None,
+    encoding: str | None = None,
 ) -> RepositoryFile:
     """
     Create a repository file record.
@@ -74,6 +76,8 @@ async def create_repository_file(
         content_hash=content_hash,
         size_bytes=size_bytes,
         language=detect_language(Path(path)),
+        content=content,
+        encoding=encoding,
     )
 
     session.add(repository_file)
@@ -88,6 +92,8 @@ async def update_repository_file(
     path: str,
     content_hash: str,
     size_bytes: int,
+    content: str | None = None,
+    encoding: str | None = None,
 ) -> RepositoryFile | None:
     """
     Update an existing repository file record.
@@ -104,6 +110,8 @@ async def update_repository_file(
     repository_file.content_hash = content_hash
     repository_file.size_bytes = size_bytes
     repository_file.language = detect_language(Path(path))
+    repository_file.content = content
+    repository_file.encoding = encoding
 
     await session.flush()
 

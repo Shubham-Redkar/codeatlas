@@ -542,7 +542,25 @@ async def get_repository_file_content(
     # 6. Resolve exact reference (enforce exact indexed commit SHA without fallback)
     ref = validate_commit_sha(repository.commit_sha)
 
-    # 5. Check in-memory cache
+    # 7. Serve persisted PostgreSQL source content first (zero GitHub API calls)
+    if isinstance(repo_file.content, str):
+        persisted_encoding = (
+            repo_file.encoding
+            if isinstance(repo_file.encoding, str) and repo_file.encoding
+            else "utf-8"
+        )
+        return RepositoryFileContentResponse(
+            file_id=repo_file.id,
+            repository_id=repository.id,
+            path=repo_file.path,
+            language=repo_file.language,
+            size_bytes=repo_file.size_bytes,
+            content=repo_file.content,
+            encoding=persisted_encoding,
+            commit_sha=ref,
+        )
+
+    # 8. Check in-memory cache for legacy rows where RepositoryFile.content is NULL
     cache_key = f"{repository.id}:{ref}:{normalized_path}"
     cached_content = _cache_get(cache_key)
     if cached_content is not None:

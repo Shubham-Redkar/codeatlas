@@ -165,6 +165,17 @@ async def index_repository(
                     file_path = repository_path / change.path
                     size_bytes = file_path.stat().st_size
                     content_hash = current_files[change.path]
+                    detected_lang = detect_language(file_path)
+                    source: bytes | None = None
+                    persisted_content: str | None = None
+                    persisted_encoding: str | None = None
+
+                    if detected_lang is not None:
+                        raw_bytes = file_path.read_bytes()
+                        if b"\x00" not in raw_bytes:
+                            source = raw_bytes
+                            persisted_content = raw_bytes.decode("utf-8", errors="replace")
+                            persisted_encoding = "utf-8"
 
                     if change.change_type is FileChangeType.NEW:
                         repository_file = await create_repository_file(
@@ -173,6 +184,8 @@ async def index_repository(
                             path=change.path,
                             content_hash=content_hash,
                             size_bytes=size_bytes,
+                            content=persisted_content,
+                            encoding=persisted_encoding,
                         )
                     else:
                         repository_file = await update_repository_file(
@@ -181,13 +194,18 @@ async def index_repository(
                             path=change.path,
                             content_hash=content_hash,
                             size_bytes=size_bytes,
+                            content=persisted_content,
+                            encoding=persisted_encoding,
                         )
 
-                    if repository_file is None or repository_file.language is None:
+                    if (
+                        repository_file is None
+                        or repository_file.language is None
+                        or source is None
+                    ):
                         continue
 
                     language = SupportedLanguage(repository_file.language)
-                    source = file_path.read_bytes()
                     tree = parse_source(source, language)
                     symbols = extract_symbols(tree.root_node, language.value)
                     relationships = extract_relationships(tree.root_node, language.value)
