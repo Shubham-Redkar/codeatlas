@@ -209,8 +209,8 @@ def _resolve_oauth_reauth_redirect_uri(
 ) -> str:
     """
     Build the OAuth reauthentication callback URI using the configured provider
-    redirect origin (preserving localhost vs 127.0.0.1 consistency behind proxies),
-    falling back to request.url_for when no provider redirect URI is configured.
+    redirect origin and any reverse-proxy path prefix (e.g. ``/api/backend``),
+    falling back to request.url_for when no valid provider redirect URI is configured.
     """
     configured_redirect = (
         settings.google_redirect_uri if provider == "google" else settings.github_redirect_uri
@@ -218,8 +218,14 @@ def _resolve_oauth_reauth_redirect_uri(
     callback_path = str(request.app.url_path_for("oauth_reauth_callback", provider=provider))
     if configured_redirect:
         parsed = urlparse(configured_redirect)
-        if parsed.scheme and parsed.netloc:
-            return urlunparse((parsed.scheme, parsed.netloc, callback_path, "", "", ""))
+        if parsed.scheme in {"http", "https"} and parsed.netloc:
+            prefix = ""
+            api_marker = "/api/v1/"
+            if api_marker in parsed.path:
+                prefix = parsed.path.split(api_marker, 1)[0].rstrip("/")
+            return urlunparse(
+                (parsed.scheme, parsed.netloc, f"{prefix}{callback_path}", "", "", "")
+            )
     return str(request.url_for("oauth_reauth_callback", provider=provider))
 
 

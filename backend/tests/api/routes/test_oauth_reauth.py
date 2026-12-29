@@ -766,3 +766,53 @@ async def test_oauth_reauth_callback_and_exchange_edge_failures(
         },
     )
     assert missing_ex.status_code == 401
+
+
+def test_resolve_oauth_reauth_redirect_uri_preserves_proxy_prefix() -> None:
+    from app.api.routes.account import _resolve_oauth_reauth_redirect_uri
+
+    settings = get_settings()
+    fake_request = MagicMock()
+    fake_request.app.url_path_for.side_effect = lambda _name, provider: (
+        f"/api/v1/account/reauthenticate/oauth/{provider}/callback"
+    )
+    fake_request.url_for.side_effect = lambda _name, provider: (
+        f"http://fallback.local/api/v1/account/reauthenticate/oauth/{provider}/callback"
+    )
+
+    # 1. Localhost direct backend
+    local_settings = settings.model_copy(
+        update={"google_redirect_uri": "http://localhost:8000/api/v1/auth/google/callback"}
+    )
+    assert (
+        _resolve_oauth_reauth_redirect_uri(fake_request, "google", local_settings)
+        == "http://localhost:8000/api/v1/account/reauthenticate/oauth/google/callback"
+    )
+
+    # 2. Production Vercel same-origin /api/backend proxy (Google & GitHub)
+    prod_settings = settings.model_copy(
+        update={
+            "google_redirect_uri": "https://codeatlas-chi.vercel.app/api/backend/api/v1/auth/google/callback",
+            "github_redirect_uri": "https://codeatlas-chi.vercel.app/api/backend/api/v1/auth/github/callback",
+        }
+    )
+    assert (
+        _resolve_oauth_reauth_redirect_uri(fake_request, "google", prod_settings)
+        == "https://codeatlas-chi.vercel.app/api/backend/api/v1/account/reauthenticate/oauth/google/callback"
+    )
+    assert (
+        _resolve_oauth_reauth_redirect_uri(fake_request, "github", prod_settings)
+        == "https://codeatlas-chi.vercel.app/api/backend/api/v1/account/reauthenticate/oauth/github/callback"
+    )
+
+    # 3. Invalid or non-HTTP configured redirect URIs fall back to request.url_for
+    for bad_uri in (
+        "",
+        "/api/v1/auth/google/callback",
+        "ftp://bad.host/api/v1/auth/google/callback",
+    ):
+        bad_settings = settings.model_copy(update={"google_redirect_uri": bad_uri})
+        assert (
+            _resolve_oauth_reauth_redirect_uri(fake_request, "google", bad_settings)
+            == "http://fallback.local/api/v1/account/reauthenticate/oauth/google/callback"
+        )
