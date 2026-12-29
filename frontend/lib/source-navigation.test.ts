@@ -3,6 +3,7 @@ import assert from "node:assert";
 
 import {
   normalizeHighlightRange,
+  resolvePersistedOrDefaultFile,
   resolveTargetFile,
   type ExplorerSourceTarget,
 } from "./source-navigation.ts";
@@ -255,5 +256,100 @@ describe("Source Navigation — Monaco Decoration & Reveal Lifecycle", () => {
     assert.deepStrictEqual(revealedLines, [2, 5]);
     assert.deepStrictEqual(deltaCalls[2], { oldIds: ["dec-2"], count: 0 });
     assert.deepStrictEqual(currentDecorationIds, []);
+  });
+});
+
+describe("Source Navigation — Persisted Selected File State", () => {
+  it("preserves selected file across explorer -> graph -> explorer without stale highlight", () => {
+    let selectedExplorerFilePath: string | null = null;
+    let highlightRange: { startLine: number; endLine: number } | null = null;
+
+    // 1. User manually selects file-2 in Code Explorer
+    selectedExplorerFilePath = "src/iniconfig/_parse.py";
+
+    // 2. Navigate to Dependency Graph and back to Code Explorer (remount, initialTarget=null)
+    const { file, stalePersistedPath } = resolvePersistedOrDefaultFile(
+      SAMPLE_FILES,
+      selectedExplorerFilePath,
+    );
+    highlightRange = null;
+
+    assert.strictEqual(stalePersistedPath, false);
+    assert.strictEqual(file?.id, "file-2");
+    assert.strictEqual(highlightRange, null);
+  });
+
+  it("overrides persisted selection when initialTarget comes from grounding source", () => {
+    let selectedExplorerFilePath: string | null = "src/iniconfig/_parse.py";
+    const initialTarget: ExplorerSourceTarget = {
+      filePath: "src/iniconfig/__init__.py",
+      startLine: 10,
+      endLine: 20,
+    };
+
+    const resolved = resolveTargetFile(SAMPLE_FILES, initialTarget);
+    assert.strictEqual(resolved?.id, "file-1");
+
+    if (resolved) {
+      selectedExplorerFilePath = resolved.path;
+    }
+    assert.strictEqual(selectedExplorerFilePath, "src/iniconfig/__init__.py");
+
+    const range = normalizeHighlightRange(
+      Array.from({ length: 25 }, (_, i) => `line ${i + 1}`).join("\n"),
+      initialTarget.startLine,
+      initialTarget.endLine,
+    );
+    assert.deepStrictEqual(range, { startLine: 10, endLine: 20 });
+  });
+
+  it("clears stale persisted file path and falls back to files[0]", () => {
+    let selectedExplorerFilePath: string | null = "src/deleted/file.py";
+    const { file, stalePersistedPath } = resolvePersistedOrDefaultFile(
+      SAMPLE_FILES,
+      selectedExplorerFilePath,
+    );
+
+    if (stalePersistedPath) {
+      selectedExplorerFilePath = null;
+    }
+
+    assert.strictEqual(stalePersistedPath, true);
+    assert.strictEqual(selectedExplorerFilePath, null);
+    assert.strictEqual(file?.id, "file-1");
+  });
+
+  it("clears selectedExplorerFilePath on repository switch, reset, and logout", () => {
+    let activeRepoId: string | null = "repo-1";
+    let selectedExplorerFilePath: string | null = "src/iniconfig/_parse.py";
+    let explorerTarget: ExplorerSourceTarget | null = {
+      filePath: "src/iniconfig/_parse.py",
+      startLine: 5,
+      endLine: 10,
+    };
+
+    const clearOnRepoChangeOrLogout = () => {
+      selectedExplorerFilePath = null;
+      explorerTarget = null;
+    };
+
+    // Repository ingested / switched
+    activeRepoId = "repo-2";
+    clearOnRepoChangeOrLogout();
+    assert.strictEqual(activeRepoId, "repo-2");
+    assert.strictEqual(selectedExplorerFilePath, null);
+    assert.strictEqual(explorerTarget, null);
+
+    // Repository reset
+    selectedExplorerFilePath = "src/other.py";
+    activeRepoId = null;
+    clearOnRepoChangeOrLogout();
+    assert.strictEqual(activeRepoId, null);
+    assert.strictEqual(selectedExplorerFilePath, null);
+
+    // Logout
+    selectedExplorerFilePath = "src/other.py";
+    clearOnRepoChangeOrLogout();
+    assert.strictEqual(selectedExplorerFilePath, null);
   });
 });

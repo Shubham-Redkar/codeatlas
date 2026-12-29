@@ -24,6 +24,29 @@ export function resolveTargetFile(
   return files.find((file) => file.path === target.filePath) ?? null;
 }
 
+export interface PersistedFileResolution {
+  file: RepositoryFileItem | null;
+  stalePersistedPath: boolean;
+}
+
+/**
+ * Resolve persisted file path against the repository file list, falling back to files[0]
+ * when the persisted path is missing or stale.
+ */
+export function resolvePersistedOrDefaultFile(
+  files: RepositoryFileItem[],
+  persistedFilePath: string | null | undefined,
+): PersistedFileResolution {
+  if (persistedFilePath) {
+    const matched = resolveTargetFile(files, { filePath: persistedFilePath });
+    if (matched) {
+      return { file: matched, stalePersistedPath: false };
+    }
+    return { file: files[0] ?? null, stalePersistedPath: true };
+  }
+  return { file: files[0] ?? null, stalePersistedPath: false };
+}
+
 /**
  * Validate and clamp a 1-based line range against available source file content.
  * Returns null if content is unavailable/empty or startLine is invalid/out-of-range.

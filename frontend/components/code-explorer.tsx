@@ -17,6 +17,7 @@ import { ApiClientError, getRepositoryFileContent, getRepositoryFiles } from "@/
 import { detectMonacoLanguage } from "@/lib/language-detection";
 import {
   normalizeHighlightRange,
+  resolvePersistedOrDefaultFile,
   resolveTargetFile,
   type ExplorerSourceTarget,
   type LineHighlightRange,
@@ -36,6 +37,8 @@ import { CodeEditor } from "./code-editor";
 export interface CodeExplorerProps {
   activeRepository: RepositoryResponse | null;
   initialTarget?: ExplorerSourceTarget | null;
+  persistedFilePath?: string | null;
+  onSelectFilePath?: (path: string | null) => void;
   onTargetConsumed?: () => void;
   onNavigateToRepositories: () => void;
   onNavigateToReasoning: () => void;
@@ -44,6 +47,8 @@ export interface CodeExplorerProps {
 export function CodeExplorer({
   activeRepository,
   initialTarget = null,
+  persistedFilePath = null,
+  onSelectFilePath,
   onTargetConsumed,
   onNavigateToRepositories,
   onNavigateToReasoning,
@@ -65,12 +70,18 @@ export function CodeExplorer({
     pendingTargetRef.current = initialTarget;
   }, [initialTarget]);
 
+  const persistedFilePathRef = React.useRef<string | null>(persistedFilePath);
+  React.useEffect(() => {
+    persistedFilePathRef.current = persistedFilePath;
+  }, [persistedFilePath]);
+
   const applyNavigationTarget = React.useCallback(
     (files: RepositoryFileItem[], target: ExplorerSourceTarget) => {
       const resolved = resolveTargetFile(files, target);
       if (resolved) {
         setTargetError(null);
         setSelectedFile(resolved);
+        onSelectFilePath?.(resolved.path);
         setHighlightRange(
           typeof target.startLine === "number"
             ? {
@@ -88,7 +99,7 @@ export function CodeExplorer({
       }
       onTargetConsumed?.();
     },
-    [onTargetConsumed],
+    [onSelectFilePath, onTargetConsumed],
   );
 
   React.useEffect(() => {
@@ -119,10 +130,19 @@ export function CodeExplorer({
         const target = pendingTargetRef.current;
         if (target) {
           applyNavigationTarget(files, target);
-        } else if (files.length > 0) {
+        } else {
+          const { file, stalePersistedPath } = resolvePersistedOrDefaultFile(
+            files,
+            persistedFilePathRef.current,
+          );
+          if (stalePersistedPath) {
+            onSelectFilePath?.(null);
+          }
           setTargetError(null);
           setHighlightRange(null);
-          setSelectedFile(files[0]);
+          if (file) {
+            setSelectedFile(file);
+          }
         }
       })
       .catch(() => {
@@ -136,7 +156,7 @@ export function CodeExplorer({
     return () => {
       isSubscribed = false;
     };
-  }, [activeRepository?.id, applyNavigationTarget]);
+  }, [activeRepository?.id, applyNavigationTarget, onSelectFilePath]);
 
   React.useEffect(() => {
     if (!initialTarget || isLoadingFiles || repositoryFiles.length === 0) {
@@ -406,6 +426,7 @@ export function CodeExplorer({
                       setTargetError(null);
                       setHighlightRange(null);
                       setSelectedFile(file);
+                      onSelectFilePath?.(file.path);
                     }}
                     className={`w-full text-left px-2 py-1.5 rounded flex items-center justify-between gap-1.5 transition-colors ${
                       isSelected

@@ -61,6 +61,8 @@ export function WorkspaceShell() {
     React.useState<RepositoryResponse | null>(null);
   const [explorerTarget, setExplorerTarget] =
     React.useState<ExplorerSourceTarget | null>(null);
+  const [selectedExplorerFilePath, setSelectedExplorerFilePath] =
+    React.useState<string | null>(null);
   const [isMobileNavOpen, setIsMobileNavOpen] = React.useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = React.useState(false);
 
@@ -72,6 +74,7 @@ export function WorkspaceShell() {
         if (isMounted) {
           setActiveRepository(null);
           setExplorerTarget(null);
+          setSelectedExplorerFilePath(null);
         }
       });
       try {
@@ -123,6 +126,7 @@ export function WorkspaceShell() {
   const handleRepositoryIngested = (repo: RepositoryResponse) => {
     setActiveRepository(repo);
     setExplorerTarget(null);
+    setSelectedExplorerFilePath(null);
     try {
       localStorage.setItem("codeatlas-active-repo", JSON.stringify(repo));
     } catch {
@@ -133,6 +137,7 @@ export function WorkspaceShell() {
   const handleResetActiveRepo = () => {
     setActiveRepository(null);
     setExplorerTarget(null);
+    setSelectedExplorerFilePath(null);
     try {
       localStorage.removeItem("codeatlas-active-repo");
     } catch {
@@ -290,6 +295,8 @@ export function WorkspaceShell() {
               key={activeRepository?.id || "none"}
               activeRepository={activeRepository}
               initialTarget={explorerTarget}
+              persistedFilePath={selectedExplorerFilePath}
+              onSelectFilePath={setSelectedExplorerFilePath}
               onTargetConsumed={handleExplorerTargetConsumed}
               onNavigateToRepositories={() => handleSelectSection("repositories")}
               onNavigateToReasoning={() => handleSelectSection("reasoning")}
