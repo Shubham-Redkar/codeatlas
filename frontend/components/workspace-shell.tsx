@@ -16,6 +16,7 @@ import {
   WORKSPACE_NAV_CONFIG,
   type WorkspaceSection,
 } from "@/lib/navigation";
+import type { ExplorerSourceTarget } from "@/lib/source-navigation";
 import type { RepositoryResponse } from "@/lib/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -58,6 +59,8 @@ export function WorkspaceShell() {
     React.useState<WorkspaceSection>(readSectionFromUrl);
   const [activeRepository, setActiveRepository] =
     React.useState<RepositoryResponse | null>(null);
+  const [explorerTarget, setExplorerTarget] =
+    React.useState<ExplorerSourceTarget | null>(null);
   const [isMobileNavOpen, setIsMobileNavOpen] = React.useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = React.useState(false);
 
@@ -68,6 +71,7 @@ export function WorkspaceShell() {
       queueMicrotask(() => {
         if (isMounted) {
           setActiveRepository(null);
+          setExplorerTarget(null);
         }
       });
       try {
@@ -118,6 +122,7 @@ export function WorkspaceShell() {
 
   const handleRepositoryIngested = (repo: RepositoryResponse) => {
     setActiveRepository(repo);
+    setExplorerTarget(null);
     try {
       localStorage.setItem("codeatlas-active-repo", JSON.stringify(repo));
     } catch {
@@ -127,6 +132,7 @@ export function WorkspaceShell() {
 
   const handleResetActiveRepo = () => {
     setActiveRepository(null);
+    setExplorerTarget(null);
     try {
       localStorage.removeItem("codeatlas-active-repo");
     } catch {
@@ -152,6 +158,18 @@ export function WorkspaceShell() {
       const nextUrl = `${url.pathname}${url.search}${url.hash}`;
       window.history.replaceState(null, "", nextUrl);
     }
+  }, []);
+
+  const handleOpenSourceInExplorer = React.useCallback(
+    (target: ExplorerSourceTarget) => {
+      setExplorerTarget(target);
+      handleSelectSection("explorer");
+    },
+    [handleSelectSection],
+  );
+
+  const handleExplorerTargetConsumed = React.useCallback(() => {
+    setExplorerTarget(null);
   }, []);
 
   React.useEffect(() => {
@@ -271,8 +289,10 @@ export function WorkspaceShell() {
             <CodeExplorer
               key={activeRepository?.id || "none"}
               activeRepository={activeRepository}
-              onNavigateToRepositories={() => setActiveSection("repositories")}
-              onNavigateToReasoning={() => setActiveSection("reasoning")}
+              initialTarget={explorerTarget}
+              onTargetConsumed={handleExplorerTargetConsumed}
+              onNavigateToRepositories={() => handleSelectSection("repositories")}
+              onNavigateToReasoning={() => handleSelectSection("reasoning")}
             />
           )}
 
@@ -281,8 +301,8 @@ export function WorkspaceShell() {
             <DependencyGraph
               key={activeRepository?.id || "none"}
               activeRepository={activeRepository}
-              onNavigateToRepositories={() => setActiveSection("repositories")}
-              onNavigateToReasoning={() => setActiveSection("reasoning")}
+              onNavigateToRepositories={() => handleSelectSection("repositories")}
+              onNavigateToReasoning={() => handleSelectSection("reasoning")}
             />
           )}
 
@@ -292,6 +312,7 @@ export function WorkspaceShell() {
               key={activeRepository?.id || "none"}
               activeRepository={activeRepository}
               onNavigateToRepositories={() => handleSelectSection("repositories")}
+              onOpenSourceInExplorer={handleOpenSourceInExplorer}
             />
           )}
 

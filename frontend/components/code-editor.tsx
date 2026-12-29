@@ -4,6 +4,9 @@ import * as React from "react";
 import dynamic from "next/dynamic";
 import { Code2, FolderGit2, Loader2, Search } from "lucide-react";
 
+import type { OnMount } from "@monaco-editor/react";
+
+import { normalizeHighlightRange, type LineHighlightRange } from "@/lib/source-navigation";
 import { useTheme } from "./theme-provider";
 import { Button } from "@/components/ui/button";
 
@@ -34,6 +37,7 @@ export interface CodeEditorProps {
   isLoading?: boolean;
   onNavigateToReasoning?: () => void;
   onNavigateToRepositories?: () => void;
+  highlightRange?: LineHighlightRange | null;
   className?: string;
 }
 
@@ -48,10 +52,76 @@ export function CodeEditor({
   isLoading = false,
   onNavigateToReasoning,
   onNavigateToRepositories,
+  highlightRange = null,
   className = "",
 }: CodeEditorProps) {
   const { theme: appTheme } = useTheme();
   const [isEditorReady, setIsEditorReady] = React.useState(false);
+  const editorRef = React.useRef<Parameters<OnMount>[0] | null>(null);
+  const monacoRef = React.useRef<Parameters<OnMount>[1] | null>(null);
+  const decorationIdsRef = React.useRef<string[]>([]);
+
+  const applyHighlight = React.useCallback(
+    (
+      nextValue: string | null | undefined,
+      range: LineHighlightRange | null | undefined,
+    ) => {
+      const editor = editorRef.current;
+      const monaco = monacoRef.current;
+      if (!editor || !monaco) return;
+
+      const validated = normalizeHighlightRange(
+        nextValue,
+        range?.startLine,
+        range?.endLine,
+      );
+
+      if (!validated) {
+        if (decorationIdsRef.current.length > 0) {
+          decorationIdsRef.current = editor.deltaDecorations(
+            decorationIdsRef.current,
+            [],
+          );
+        }
+        return;
+      }
+
+      decorationIdsRef.current = editor.deltaDecorations(
+        decorationIdsRef.current,
+        [
+          {
+            range: new monaco.Range(
+              validated.startLine,
+              1,
+              validated.endLine,
+              1,
+            ),
+            options: {
+              isWholeLine: true,
+              className: "codeatlas-monaco-highlight-line",
+              linesDecorationsClassName: "codeatlas-monaco-highlight-glyph",
+            },
+          },
+        ],
+      );
+      editor.revealLineInCenter(validated.startLine);
+    },
+    [],
+  );
+
+  React.useEffect(() => {
+    if (!isEditorReady) return;
+    applyHighlight(value, highlightRange);
+  }, [applyHighlight, highlightRange, isEditorReady, value]);
+
+  const handleEditorMount: OnMount = React.useCallback(
+    (editor, monaco) => {
+      editorRef.current = editor;
+      monacoRef.current = monaco;
+      setIsEditorReady(true);
+    },
+    [],
+  );
 
   // Synchronize Monaco theme with the workspace theme ("vs-dark" vs "vs") unless explicitly overridden
   const effectiveTheme =
@@ -99,7 +169,7 @@ export function CodeEditor({
           theme={effectiveTheme}
           value={value ?? ""}
           options={editorOptions}
-          onMount={() => setIsEditorReady(true)}
+          onMount={handleEditorMount}
         />
       </div>
 

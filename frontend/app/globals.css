@@ -156,3 +156,19 @@
     background-color: var(--muted-foreground);
   }
 }
+
+.codeatlas-monaco-highlight-line {
+  background-color: rgba(37, 99, 235, 0.14);
+}
+
+.dark .codeatlas-monaco-highlight-line {
+  background-color: rgba(59, 130, 246, 0.2);
+}
+
+.codeatlas-monaco-highlight-glyph {
+  border-left: 3px solid #2563eb;
+}
+
+.dark .codeatlas-monaco-highlight-glyph {
+  border-left: 3px solid #3b82f6;
+}

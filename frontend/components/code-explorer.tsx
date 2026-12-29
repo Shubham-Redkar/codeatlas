@@ -15,6 +15,12 @@ import {
 
 import { ApiClientError, getRepositoryFileContent, getRepositoryFiles } from "@/lib/api";
 import { detectMonacoLanguage } from "@/lib/language-detection";
+import {
+  normalizeHighlightRange,
+  resolveTargetFile,
+  type ExplorerSourceTarget,
+  type LineHighlightRange,
+} from "@/lib/source-navigation";
 import type { RepositoryFileItem, RepositoryResponse } from "@/lib/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -29,12 +35,16 @@ import { CodeEditor } from "./code-editor";
 
 export interface CodeExplorerProps {
   activeRepository: RepositoryResponse | null;
+  initialTarget?: ExplorerSourceTarget | null;
+  onTargetConsumed?: () => void;
   onNavigateToRepositories: () => void;
   onNavigateToReasoning: () => void;
 }
 
 export function CodeExplorer({
   activeRepository,
+  initialTarget = null,
+  onTargetConsumed,
   onNavigateToRepositories,
   onNavigateToReasoning,
 }: CodeExplorerProps) {
@@ -42,11 +52,44 @@ export function CodeExplorer({
   const [isLoadingFiles, setIsLoadingFiles] = React.useState(false);
   const [selectedFile, setSelectedFile] = React.useState<RepositoryFileItem | null>(null);
   const [fileFilter, setFileFilter] = React.useState("");
+  const [highlightRange, setHighlightRange] = React.useState<LineHighlightRange | null>(null);
+  const [targetError, setTargetError] = React.useState<string | null>(null);
 
   const [fileContent, setFileContent] = React.useState<string | null>(null);
   const [isLoadingContent, setIsLoadingContent] = React.useState(false);
   const [contentError, setContentError] = React.useState<string | null>(null);
   const [retrievedSha, setRetrievedSha] = React.useState<string | null>(null);
+
+  const pendingTargetRef = React.useRef<ExplorerSourceTarget | null>(initialTarget);
+  React.useEffect(() => {
+    pendingTargetRef.current = initialTarget;
+  }, [initialTarget]);
+
+  const applyNavigationTarget = React.useCallback(
+    (files: RepositoryFileItem[], target: ExplorerSourceTarget) => {
+      const resolved = resolveTargetFile(files, target);
+      if (resolved) {
+        setTargetError(null);
+        setSelectedFile(resolved);
+        setHighlightRange(
+          typeof target.startLine === "number"
+            ? {
+                startLine: target.startLine,
+                endLine: target.endLine ?? target.startLine,
+              }
+            : null,
+        );
+      } else {
+        setSelectedFile(null);
+        setHighlightRange(null);
+        setTargetError(
+          `Target file "${target.filePath}" could not be found in this repository.`,
+        );
+      }
+      onTargetConsumed?.();
+    },
+    [onTargetConsumed],
+  );
 
   React.useEffect(() => {
     let isSubscribed = true;
@@ -56,6 +99,8 @@ export function CodeExplorer({
         if (!isSubscribed) return;
         setRepositoryFiles([]);
         setSelectedFile(null);
+        setHighlightRange(null);
+        setTargetError(null);
       });
       return () => {
         isSubscribed = false;
@@ -71,7 +116,12 @@ export function CodeExplorer({
       .then((files) => {
         if (!isSubscribed) return;
         setRepositoryFiles(files);
-        if (files.length > 0) {
+        const target = pendingTargetRef.current;
+        if (target) {
+          applyNavigationTarget(files, target);
+        } else if (files.length > 0) {
+          setTargetError(null);
+          setHighlightRange(null);
           setSelectedFile(files[0]);
         }
       })
@@ -86,7 +136,22 @@ export function CodeExplorer({
     return () => {
       isSubscribed = false;
     };
-  }, [activeRepository?.id]);
+  }, [activeRepository?.id, applyNavigationTarget]);
+
+  React.useEffect(() => {
+    if (!initialTarget || isLoadingFiles || repositoryFiles.length === 0) {
+      return;
+    }
+    let isSubscribed = true;
+    queueMicrotask(() => {
+      if (isSubscribed) {
+        applyNavigationTarget(repositoryFiles, initialTarget);
+      }
+    });
+    return () => {
+      isSubscribed = false;
+    };
+  }, [applyNavigationTarget, initialTarget, isLoadingFiles, repositoryFiles]);
 
   // Fetch verified source code whenever selected file or repository changes
   React.useEffect(() => {
@@ -337,7 +402,11 @@ export function CodeExplorer({
                   <button
                     key={file.id}
                     type="button"
-                    onClick={() => setSelectedFile(file)}
+                    onClick={() => {
+                      setTargetError(null);
+                      setHighlightRange(null);
+                      setSelectedFile(file);
+                    }}
                     className={`w-full text-left px-2 py-1.5 rounded flex items-center justify-between gap-1.5 transition-colors ${
                       isSelected
                         ? "bg-primary/15 text-primary font-medium"
@@ -411,13 +480,25 @@ export function CodeExplorer({
           {/* Monaco Editor Canvas Area */}
           <div className="relative flex-1 w-full min-h-[520px] lg:min-h-[560px] flex flex-col">
             <CodeEditor
-              value={selectedFile && !contentError ? fileContent : null}
+              value={selectedFile && !contentError && !targetError ? fileContent : null}
               language={selectedFile ? detectMonacoLanguage(selectedFile.path, selectedFile.language) : "plaintext"}
               readOnly={true}
               height="100%"
               isLoading={isLoadingContent}
-              placeholderHeading={contentError ? "Source Retrieval Failed" : "No Source File Selected"}
+              highlightRange={normalizeHighlightRange(
+                selectedFile && !contentError && !targetError ? fileContent : null,
+                highlightRange?.startLine,
+                highlightRange?.endLine,
+              )}
+              placeholderHeading={
+                targetError
+                  ? "Target File Not Found"
+                  : contentError
+                    ? "Source Retrieval Failed"
+                    : "No Source File Selected"
+              }
               placeholderMessage={
+                targetError ||
                 contentError ||
                 "Select an indexed file on the left to view its verified source code in the Monaco editor."
               }

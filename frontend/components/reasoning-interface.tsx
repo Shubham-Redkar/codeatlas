@@ -19,6 +19,7 @@ import {
 import { queryRepository } from "@/lib/api";
 import { ApiClientError } from "@/lib/api/client";
 import { matchCitationToSource } from "@/lib/citation-matching";
+import type { ExplorerSourceTarget } from "@/lib/source-navigation";
 import type {
   CodeQueryResponse,
   RepositoryResponse,
@@ -41,11 +42,13 @@ import { SafeMarkdown } from "./safe-markdown";
 export interface ReasoningInterfaceProps {
   activeRepository: RepositoryResponse | null;
   onNavigateToRepositories: () => void;
+  onOpenSourceInExplorer?: (target: ExplorerSourceTarget) => void;
 }
 
 export function ReasoningInterface({
   activeRepository,
   onNavigateToRepositories,
+  onOpenSourceInExplorer,
 }: ReasoningInterfaceProps) {
   const [query, setQuery] = React.useState("");
   const [limit, setLimit] = React.useState<number>(10);
@@ -157,26 +160,66 @@ export function ReasoningInterface({
   const handleCitationClick = (citationIndex: number) => {
     if (!queryResponse) return;
 
+    const citation = queryResponse.citations[citationIndex];
+    const match = matchCitationToSource(citation, queryResponse.sources);
+
     if (selectedCitationIndex === citationIndex) {
       // Toggle selection off
       setSelectedCitationIndex(null);
       setSelectedSourceIndex(null);
-      return;
+    } else {
+      setSelectedCitationIndex(citationIndex);
+      if (match.matchedSourceIndex >= 0) {
+        setSelectedSourceIndex(match.matchedSourceIndex);
+        // Smooth scroll to the matched source card
+        const el = sourceRefs.current[match.matchedSourceIndex];
+        if (el) {
+          el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        }
+      } else {
+        setSelectedSourceIndex(null);
+      }
     }
 
-    setSelectedCitationIndex(citationIndex);
-    const citation = queryResponse.citations[citationIndex];
-    const match = matchCitationToSource(citation, queryResponse.sources);
-
-    if (match.matchedSourceIndex >= 0) {
-      setSelectedSourceIndex(match.matchedSourceIndex);
-      // Smooth scroll to the matched source card
-      const el = sourceRefs.current[match.matchedSourceIndex];
-      if (el) {
-        el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    if (onOpenSourceInExplorer) {
+      if (match.matchedSource) {
+        onOpenSourceInExplorer({
+          filePath: match.matchedSource.file_path,
+          startLine: citation.start_line ?? match.matchedSource.start_line,
+          endLine: citation.end_line ?? match.matchedSource.end_line,
+        });
+      } else if (
+        citation.file_path &&
+        (citation.status === "verified" || citation.status === "out_of_bounds")
+      ) {
+        onOpenSourceInExplorer({
+          filePath: citation.file_path,
+          startLine: citation.start_line ?? undefined,
+          endLine: citation.end_line ?? undefined,
+        });
       }
-    } else {
-      setSelectedSourceIndex(null);
+    }
+  };
+
+  const handleSourceClick = (sourceIndex: number) => {
+    if (!queryResponse) return;
+    const source = queryResponse.sources[sourceIndex];
+    if (!source) return;
+    setSelectedSourceIndex(sourceIndex);
+    onOpenSourceInExplorer?.({
+      filePath: source.file_path,
+      startLine: source.start_line,
+      endLine: source.end_line,
+    });
+  };
+
+  const handleCardKeyDown = (
+    e: React.KeyboardEvent<HTMLDivElement>,
+    onActivate: () => void,
+  ) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      onActivate();
     }
   };
 
@@ -517,8 +560,11 @@ export function ReasoningInterface({
                     return (
                       <div
                         key={idx}
+                        role="button"
+                        tabIndex={0}
                         onClick={() => handleCitationClick(idx)}
-                        className={`rounded-xl border p-3.5 text-sm transition-all duration-150 cursor-pointer ${
+                        onKeyDown={(e) => handleCardKeyDown(e, () => handleCitationClick(idx))}
+                        className={`rounded-xl border p-3.5 text-sm transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 ${
                           isSelected
                             ? "border-primary bg-primary/5 shadow-subtle -translate-y-0.5"
                             : "border-border bg-card shadow-2xs hover:border-foreground/20 hover:bg-muted/40 hover:shadow-subtle hover:-translate-y-0.5"
@@ -610,13 +656,18 @@ export function ReasoningInterface({
                     return (
                       <div
                         key={idx}
+                        role="button"
+                        tabIndex={0}
+                        aria-label={`Open ${source.file_path} lines ${source.start_line} to ${source.end_line} in Code Explorer`}
                         ref={(el) => {
                           sourceRefs.current[idx] = el;
                         }}
-                        className={`rounded-xl border p-4 text-sm space-y-3 transition-all duration-200 ${
+                        onClick={() => handleSourceClick(idx)}
+                        onKeyDown={(e) => handleCardKeyDown(e, () => handleSourceClick(idx))}
+                        className={`rounded-xl border p-4 text-sm space-y-3 transition-all duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 ${
                           isMatchedBySelectedCitation
                             ? "border-primary ring-2 ring-primary/30 bg-primary/5 shadow-card -translate-y-0.5"
-                            : "border-border bg-card shadow-subtle hover:border-border/80 hover:shadow-card"
+                            : "border-border bg-card shadow-subtle hover:border-primary/40 hover:bg-muted/30 hover:shadow-card hover:-translate-y-0.5"
                         }`}
                       >
                         {/* Source Header */}
@@ -629,9 +680,17 @@ export function ReasoningInterface({
                               {source.file_path}
                             </span>
                           </div>
-                          <Badge variant="secondary" className="font-mono text-xs shrink-0 self-start sm:self-center">
-                            {source.language}
-                          </Badge>
+                          <div className="flex items-center gap-2 shrink-0 self-start sm:self-center">
+                            <Badge variant="secondary" className="font-mono text-xs">
+                              {source.language}
+                            </Badge>
+                            {onOpenSourceInExplorer && (
+                              <span className="inline-flex items-center gap-1 text-xs font-medium text-primary">
+                                Open
+                                <ArrowRight className="h-3 w-3" />
+                              </span>
+                            )}
+                          </div>
                         </div>
 
                         {/* Chunk Lines & Symbol Identity */}
